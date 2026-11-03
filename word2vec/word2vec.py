@@ -1,3 +1,4 @@
+import os
 import re
 from collections import Counter
 
@@ -11,7 +12,10 @@ torch.manual_seed(1337)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print(device)
 
-with open("bible_clean.txt", "r") as file:
+corpus_path = os.environ.get("WORD2VEC_CORPUS", "bible_clean.txt")
+out_path = os.environ.get("WORD2VEC_OUT", "embeddings.pt")
+
+with open(corpus_path, "r") as file:
     text = file.read()
 
 text = re.sub(r"[^A-Za-z\s]", "", text)
@@ -81,4 +85,5 @@ try:
         #     f"loss: {loss.item()}  learning_rate: {learning_rate}  i: {i}/{n_batches}"
         # )
 finally:
-    torch.save(W_target, "embeddings.pt")
+    torch.save(W_target, out_path)
+    torch.save(stoi, out_path + ".stoi")

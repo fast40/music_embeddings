@@ -9,3 +9,6 @@ word2vec/embeddings.pt
 __pycache__/
 *.py[cod]
 .venv/
+
+# experiment artifacts
+runs/
