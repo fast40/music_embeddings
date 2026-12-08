@@ -12,7 +12,7 @@ torch.manual_seed(1337)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print(device)
 
-corpus_path = os.environ.get("WORD2VEC_CORPUS", "bible_clean.txt")
+corpus_path = os.environ.get("WORD2VEC_CORPUS", "audio_tokens.txt")
 out_path = os.environ.get("WORD2VEC_OUT", "embeddings.pt")
 
 with open(corpus_path, "r") as file:

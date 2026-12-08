@@ -138,7 +138,7 @@ def main():
             words.extend([SEPARATOR] * SEPARATORS_PER_CLIP)
             corpus_lines.append(" ".join(words))
 
-    (workdir / "bible_clean.txt").write_text("\n".join(corpus_lines) + "\n")
+    (workdir / "audio_tokens.txt").write_text("\n".join(corpus_lines) + "\n")
     torch.save(
         {
             "centroids": centroids,
@@ -160,7 +160,7 @@ def main():
     )
     n_tokens = sum(len(r["tokens"]) for r in records if r["split"] == "fit")
     print(
-        f"wrote {workdir/'bible_clean.txt'}: {len(corpus_lines)} fit clips, "
+        f"wrote {workdir/'audio_tokens.txt'}: {len(corpus_lines)} fit clips, "
         f"{n_tokens} tokens, vocab {args.k} + separator"
     )
     print(

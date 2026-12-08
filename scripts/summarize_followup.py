@@ -18,10 +18,6 @@ VARIANTS = {
     "cap96": "96 clips/ID",
     "full": "All available",
     "full-long": "All available, longer",
-    "full-classifier": "Cross-entropy, longer",
-    "full-pitch": "Pitch-diverse SupCon, longer",
-    "classifier": "Cross-entropy",
-    "pitch-diverse": "Pitch-diverse SupCon",
 }
 
 
@@ -107,11 +103,6 @@ def write_tables(out, result):
     (out / "scaling.tex").write_text("".join(
         f"{VARIANTS[key]} & {r['train_clips']:,} & {r['dev_mAP']:.3f} & {r['test']['mAP']:.3f}" + row_end
         for key, r in result.items() if key in ("cap24", "cap96", "full", "full-long")
-    ))
-    (out / "methods.tex").write_text("".join(
-        f"{label} & {r['dev_mAP']:.3f} & {r['test']['mAP']:.3f} & {r['different_pitch']['mAP']:.3f}" + row_end
-        for key, label in (("cap96", "SupCon"), ("classifier", "Cross-entropy"), ("pitch-diverse", "Pitch-diverse SupCon"))
-        if (r := result.get(key)) is not None
     ))
 
 

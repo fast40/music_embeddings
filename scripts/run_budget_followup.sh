@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixed-temperature seed sensitivity on dev, then a longer full-data training run.
+# Longer full-data training run; optional fixed-temperature seed checks on dev.
 set -euo pipefail
 if [[ "$#" -ne 4 ]]; then
   printf 'Usage: %s PYTHON TEST_DATA FOLLOWUP_ROOT OUTPUT\n' "$0" >&2
@@ -27,14 +27,16 @@ link_inputs() {
   done
 }
 
-for label in cap24 cap96 full; do
-  folder="$out/seeds-$label"
-  link_inputs "$label"
-  for seed in 467 2027; do
-    [[ -s "$folder/seed-$seed.json" ]] || stage train --bounded-stats --steps-per-epoch 158 \
-      --epochs 24 --temperature 0.2 --seed "$seed" --trial "seed-$seed"
+if [[ "${CS467_RUN_SEED_CHECKS:-0}" == 1 ]]; then
+  for label in cap24 cap96 full; do
+    folder="$out/seeds-$label"
+    link_inputs "$label"
+    for seed in 467 2027; do
+      [[ -s "$folder/seed-$seed.json" ]] || stage train --bounded-stats --steps-per-epoch 158 \
+        --epochs 24 --temperature 0.2 --seed "$seed" --trial "seed-$seed"
+    done
   done
-done
+fi
 
 folder="$out/full-long"
 link_inputs full

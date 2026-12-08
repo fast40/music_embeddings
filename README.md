@@ -128,26 +128,53 @@ are defined above. The follow-up keeps all 839 fitting instrument IDs and the
 same development and test clips. The 24-, 96-, and uncapped training pools
 are nested; all three use the same 3,792-update budget per temperature and
 freeze the highest development mAP checkpoint. The classification and
-pitch-diverse comparisons use the cap-96 pool and matching budget. The seed
-check is on dev only; the long run uses the uncapped pool with a larger update
-budget. The uncapped run holds about 10 GB of half-precision features on the
-GPU and uses a bounded-memory calculation for train-only normalization.
+pitch-diverse comparisons in the report use the uncapped pool and the same
+47,952-update maximum as the longer SupCon run. These runs hold about 10 GB
+of half-precision training features on the GPU and compute normalization
+statistics on training data only.
 
 ```bash
 FOLLOW="$PWD/runs/followup"
 PYTHON_BIN=$(command -v python)
 bash scripts/run_scale_followup.sh "$PYTHON_BIN" "$TRAIN" "$TEST" "$SCALE" "$FOLLOW"
-bash scripts/run_method_followup.sh "$PYTHON_BIN" "$TEST" "$FOLLOW/cap96" "$FOLLOW/methods"
 bash scripts/run_budget_followup.sh "$PYTHON_BIN" "$TEST" "$FOLLOW" "$FOLLOW/budget"
 bash scripts/run_fold_followup.sh "$PYTHON_BIN" "$TRAIN" "$FOLLOW/cap96" "$FOLLOW/folds"
 bash scripts/run_long_classifier.sh "$PYTHON_BIN" "$TEST" "$FOLLOW/full" "$FOLLOW/budget/full-classifier"
 bash scripts/run_long_classifier.sh "$PYTHON_BIN" "$TEST" "$FOLLOW/full" "$FOLLOW/budget/full-pitch" pitch-diverse
 
+# Pitch and reference-gallery results quoted in the report.
+for model in full-long full-classifier; do
+  model_run="$FOLLOW/budget/$model"
+  python -m music_embeddings.followup octave --manifest "$model_run/splits.json" --embeddings "$model_run/test_embeddings.pt" --out "$model_run/octave.json"
+  python -m music_embeddings.followup prototypes --manifest "$model_run/splits.json" --embeddings "$model_run/test_embeddings.pt" --out "$model_run/prototypes.json"
+done
+python scripts/summarize_followup.py --root "$FOLLOW" --original "$SCALE" --out "$FOLLOW/assets"
+```
+
+The long-run scripts also save different-pitch scores in each model's
+`pitch.json`. The octave check imposes a gap of at least 12 MIDI semitones and
+excludes queries without eligible positives. Both checks recompute AP and
+recall after filtering. The diagnostic outputs include MFCC scores on the same
+gallery. The follow-ups reuse this gallery, so treat their scores as matched
+comparisons, not independent test results. The summary records the distinct
+notes drawn by each selected checkpoint. The within-train folds reserve 80
+fitting instruments per fold and score 20 notes per reserved instrument,
+using the original dev IDs for model selection.
+
+#### Optional diagnostics
+
+These checks are recorded in the run ledger but are not required to reproduce
+the report. Rerun the summary command after them to include the extra runs.
+
+```bash
+bash scripts/run_method_followup.sh "$PYTHON_BIN" "$TEST" "$FOLLOW/cap96" "$FOLLOW/methods"
+CS467_RUN_SEED_CHECKS=1 bash scripts/run_budget_followup.sh "$PYTHON_BIN" "$TEST" "$FOLLOW" "$FOLLOW/budget"
+
 # Repeat the dev-selected long schedule with two additional seeds, dev only.
 TEMP=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["chosen"]["config"]["temperature"])' "$FOLLOW/budget/full-long/selection.json")
 mkdir -p "$FOLLOW/budget/full-seeds"
 for file in splits.json train.pt dev.pt; do
-  ln -s "$FOLLOW/full/$file" "$FOLLOW/budget/full-seeds/$file"
+  [ -e "$FOLLOW/budget/full-seeds/$file" ] || ln -s "$FOLLOW/full/$file" "$FOLLOW/budget/full-seeds/$file"
 done
 for seed in 467 2027; do
   python -m music_embeddings.stage1 --data "$TEST" --run "$FOLLOW/budget/full-seeds" train --bounded-stats --epochs 24 --steps-per-epoch 1998 --seed "$seed" --temperature "$TEMP" --trial "seed-$seed"
@@ -158,15 +185,4 @@ python -m music_embeddings.followup pitch --manifest "$SCALE/splits.json" --embe
 python -m music_embeddings.followup octave --manifest "$SCALE/splits.json" --embeddings "$SCALE/test_embeddings.pt" --out "$FOLLOW/stage2-octave.json"
 python -m music_embeddings.followup prototypes --manifest "$SCALE/splits.json" --embeddings "$SCALE/test_embeddings.pt" --out "$FOLLOW/stage2-prototypes.json"
 python -m music_embeddings.followup time-mfcc --manifest "$SCALE/splits.json" --data "$TEST" --out "$FOLLOW/stage2-time-mfcc.json"
-python scripts/summarize_followup.py --root "$FOLLOW" --original "$SCALE" --out "$FOLLOW/assets"
 ```
-
-The pitch diagnostic drops gallery notes of the query's MIDI pitch, including
-same-pitch negatives, and recomputes AP and recall with the new positive counts.
-The follow-ups reuse the official test gallery after the original experiments,
-so treat the numbers as matched secondary comparisons, not new independent
-test results. The summary also records the distinct notes drawn by the
-selected checkpoint, which can be smaller than the number available to sample.
-The within-train folds provide a separate stress check: each fold reserves
-80 of the original fitting instruments and evaluates both encoders on 20
-notes per reserved instrument, using the original dev IDs for model selection.
