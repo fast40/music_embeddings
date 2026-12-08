@@ -31,8 +31,10 @@ Classifier trained on 22 instruments, dev 5.
 **Key findings for the discussion:**
 1. The classifier CNN beats MFCC on both protocols, by far more in mAP than P@1
    (MFCC usually gets the single nearest clip right but ranks the rest badly).
-2. More training *instruments* helps a lot (22 → 839), and more clips per
-   instrument helps a bit more (dev 0.786 → 0.814; test 0.795 → 0.823).
+2. More training *instruments* helps a lot: test mAP 0.465 / 0.615 / 0.710 /
+   0.795 with 25 / 100 / 300 / 839 instruments (roughly linear in log #instruments,
+   not saturated; `scaling.png`). More clips per instrument helps a bit more
+   (dev 0.786 → 0.814; test 0.795 → 0.823).
 3. Pitch-shift augmentation (±2 mel bins) hurt dev mAP on both protocols. Dropped.
 4. Remaining CNN errors are almost all string_acoustic_012 ↔ 071 (↔ 080). At the
    same pitch, 012 and 071 differ by 1.15 dB/cell on average, less than the same
@@ -442,3 +444,31 @@ Best dev mAP **0.809** (epoch 19) vs 0.814 for seed 1337.
   **0.825**.
 - init1's errors: 60 wrong top-1, again almost all string_acoustic_012/071/080
   (strings P@1 0.814). Pitch-robustness: mAP 0.827, P@1 0.988.
+
+### Ablation: number of training instruments (20:57–21:02)
+
+Same settings as `clf_full_cap100_lr3e-4` (lr 3e-4, ≤100 clips per instrument,
+30 epochs, same 114 dev instruments / 2,280 dev clips, same 53 test
+instruments), but training on a random subset of the 839 train instruments
+(`--max-train-instruments`, subset drawn with `random.Random(1337)`). Checkpoint
+chosen by dev mAP as always.
+
+| train instruments | train clips | best epoch | dev mAP | test mAP | P@1 | P@5 | P@10 | R@10 | min |
+|---|---|---|---|---|---|---|---|---|---|
+| 25 | 2,488 | 22 | 0.430 | 0.465 | 0.951 | 0.908 | 0.860 | 0.110 | 0.4 |
+| 100 | 9,762 | 25 | 0.599 | 0.615 | 0.975 | 0.955 | 0.936 | 0.120 | 1.4 |
+| 300 | 29,210 | 23 | 0.706 | 0.710 | 0.982 | 0.969 | 0.956 | 0.123 | 3.8 |
+| 839 | 81,538 | 25 | 0.786 | 0.795 | 0.983 | 0.979 | 0.970 | 0.125 | 10.5 |
+| *MFCC (no training)* | | | | *0.227* | *0.876* | *0.704* | *0.587* | *0.077* | |
+
+Figure: `results/figures/scaling.png` (dev and test mAP vs training instruments,
+log x-axis, MFCC as a horizontal line).
+
+- mAP grows roughly linearly in log(#training instruments) and hasn't flattened
+  at 839, so more instruments would probably still help. NSynth train only has 953.
+- Even 25 training instruments (2.5k clips, 26 s of training) beat MFCC on every
+  metric (mAP 0.465 vs 0.227, P@1 0.951 vs 0.876).
+- Dev and test track each other closely at every size, which supports using dev
+  for selection.
+- This also explains most of the gap between the mid-point-protocol CNN
+  (22 instruments) and the full-protocol CNN (839).

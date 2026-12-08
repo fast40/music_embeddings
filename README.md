@@ -72,6 +72,11 @@ uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full
 uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full_all_lr3e-4_seed1 --train-cache data/cache/train_all --dev-cache runs/cache/train_cap100 --epochs 30 --lr 3e-4 --seed 1   # different split AND init
 uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full_all_lr3e-4_init1 --train-cache data/cache/train_all --dev-cache runs/cache/train_cap100 --epochs 30 --lr 3e-4 --seed 1 --split-seed 1337   # init only
 
+# 5c. Ablation: number of training instruments (25 / 100 / 300; 839 is clf_full_cap100_lr3e-4)
+for k in 25 100 300; do
+  uv run python -m music_embeddings.classifier --protocol full --run runs/clf_ninst${k}_cap100_lr3e-4 --epochs 30 --lr 3e-4 --max-train-instruments $k
+done
+
 # 6. Error analysis (writes <file>.analysis.md next to each embeddings file)
 uv run python scripts/analysis.py runs/clf_full_cap100_lr1e-3/test_embeddings.pt runs/baselines/mfcc_53/test_embeddings.pt runs/baselines/mfcc_26/test_embeddings.pt
 uv run python scripts/analysis.py runs/clf_full_cap100_lr3e-4/test_embeddings.pt runs/clf_full_cap100_lr3e-4/dev_embeddings.pt --examples 10
@@ -81,6 +86,8 @@ uv run python scripts/analysis.py runs/baselines/audioword_26/test_embeddings.pt
 # 7. Figures (results/figures/)
 uv run python scripts/figures.py --runs runs/clf_full_cap100_lr1e-3 runs/clf_full_cap100_lr3e-4 runs/clf_full_cap100_lr1e-3_ps2 \
   --embeddings runs/clf_full_cap100_lr3e-4/test_embeddings.pt --notes string_acoustic_071-047-025 bass_electronic_027-061-127
+uv run python scripts/figures.py --scaling-runs runs/clf_ninst25_cap100_lr3e-4 runs/clf_ninst100_cap100_lr3e-4 \
+  runs/clf_ninst300_cap100_lr3e-4 runs/clf_full_cap100_lr3e-4 --mfcc-metrics runs/baselines/mfcc_53/metrics.json
 ```
 
 Each classifier run writes `config.json` (settings, split sizes), `history.json`

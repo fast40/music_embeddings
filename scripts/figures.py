@@ -29,6 +29,26 @@ def dev_curves(runs, out):
     print("wrote", out)
 
 
+def scaling(runs, mfcc_metrics, out):
+    pts = []
+    for run in runs:
+        m = json.loads((Path(run) / "metrics.json").read_text())
+        pts.append((m["sizes"]["train"]["instruments"], m["best_dev_mAP"], m["test"]["mAP"]))
+    pts.sort()
+    fig, ax = plt.subplots(figsize=(5, 3))
+    ax.plot([p[0] for p in pts], [p[2] for p in pts], "o-", label="classifier CNN, test (53 instr.)")
+    ax.plot([p[0] for p in pts], [p[1] for p in pts], "s--", label="classifier CNN, dev (114 instr.)")
+    if mfcc_metrics:
+        ax.axhline(json.loads(Path(mfcc_metrics).read_text())["test"]["mAP"], color="gray", ls=":", label="MFCC, test")
+    ax.set_xscale("log")
+    ax.set_xlabel("number of training instruments (log scale)")
+    ax.set_ylabel("mAP")
+    ax.legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(out, dpi=200)
+    print("wrote", out)
+
+
 def failure_panels(emb_path, cache, notes, out_dir):
     d = torch.load(emb_path, weights_only=False)
     emb, meta = d["emb"].float(), d["meta"]
@@ -65,11 +85,15 @@ def main():
     p.add_argument("--embeddings", default="")
     p.add_argument("--cache", default="runs/cache/test")
     p.add_argument("--notes", nargs="*", default=[])
+    p.add_argument("--scaling-runs", nargs="*", default=[])
+    p.add_argument("--mfcc-metrics", default="")
     p.add_argument("--out", default="results/figures")
     args = p.parse_args()
     Path(args.out).mkdir(parents=True, exist_ok=True)
     if args.runs:
         dev_curves(args.runs, Path(args.out) / "dev_curves.png")
+    if args.scaling_runs:
+        scaling(args.scaling_runs, args.mfcc_metrics, Path(args.out) / "scaling.png")
     if args.embeddings and args.notes:
         failure_panels(args.embeddings, args.cache, args.notes, args.out)
 
