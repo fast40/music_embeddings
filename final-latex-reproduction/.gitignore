@@ -1,0 +1,4 @@
+# This reproduction bundle is committed in full, even though the
+# repository-level .gitignore excludes datasets, run artifacts, and caches.
+# A deeper .gitignore takes precedence, so un-ignore everything in here.
+!*

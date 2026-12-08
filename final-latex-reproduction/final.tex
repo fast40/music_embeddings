@@ -1,0 +1,497 @@
+%%%%%%%% CSCI 467 LATEX SUBMISSION FILE %%%%%%%%%%%%%%%%%
+\documentclass{article}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage[accepted]{icml2021}
+
+\newcommand{\repoLink}{\href{https://github.com/fast40/music_embeddings/tree/main}{GitHub repository}}
+\newcommand{\primaryassets}{final-results/stage1/assets}
+\newcommand{\scaleassets}{final-results/stage2/assets}
+\newcommand{\followupassets}{final-results/followup}
+\makeatletter
+\let\tableinput\@@input
+\makeatother
+\icmltitlerunning{Finding Similar Instruments from an Audio Clip}
+
+\begin{document}
+\twocolumn[
+\icmltitle{Finding Similar Instruments from an Audio Clip}
+\begin{icmlauthorlist}
+\icmlauthor{Eli Fast}{}
+\icmlauthor{Kasra Farsoudi}{}
+\end{icmlauthorlist}
+\vskip 0.3in
+]
+
+\begin{abstract}
+Given a recording of one note, we want to find other notes from the same
+instrument, even when that instrument never appeared in training. We used
+NSynth to compare a convolutional network trained for retrieval with two
+baselines: pooled mel-frequency cepstral coefficients and pooled audio-word
+embeddings. We chose the network checkpoint on five separate development
+instruments. On 1,921 notes from 26 held-out instruments, the network scored
+0.656 mean average precision. The two baselines scored 0.346 and 0.198 under the
+same ranking protocol. The network returned the right instrument first for
+96.6\% of queries. Most of its first-result errors came from one pair of
+acoustic strings, including cases where the wrong instrument played the same
+pitch as the query. On the full official test archive, longer contrastive
+training reached 0.859 mean average precision; a matched classifier reached
+0.783 despite slightly better first matches.
+\end{abstract}
+
+\section{Introduction}
+Suppose a producer has a bass note that sounds right but wants the same sound
+at another pitch. Searching by the word ``bass'' still leaves a lot of clips to
+check. We ask a narrower question: given one isolated note, can we rank other
+clips so that different recordings from the same instrument come first? A
+match is the same \emph{instrument ID} in NSynth, not just the same family.
+Two guitars can be from different instruments even if they are both acoustic
+and play the same note.
+
+The input is a four-second mono audio clip. The output is an ordered list of
+other clips in the gallery. The model does not predict an instrument name.
+Instead, it gives each clip a vector so that we can rank a gallery containing
+instruments that were not in the training set. This is an open-set retrieval
+problem: the task is matching recordings from new identities rather than
+choosing from a fixed set of training labels.
+
+At the mid-point, a simple acoustic baseline gave good first matches, but its
+scores dropped further down the ranked list. Our final model uses supervised
+contrastive learning: we train it directly to place notes from the same
+instrument near each other. On our 26-instrument evaluation it improves every
+reported retrieval metric over both baselines. The improvement is larger for
+the full ranking than it is for the first match alone. The errors tell a more
+specific story: the model can match different pitches but still struggles to
+separate some instruments with similar spectra.
+
+\section{Related Work}
+\href{https://doi.org/10.1109/ICASSP49357.2023.10097162}{Kim et al.}~\citeyearpar{kim2023instruments}
+train a CNN to classify instrument IDs on single-instrument audio and use
+its penultimate layer as an embedding for instruments left out of training.
+A second encoder predicts several instrument embeddings from a mixture.
+We work with isolated notes, so one encoder handles both the query and the
+gallery. Instead of taking the hidden layer of a classifier, we train the
+embedding by comparing notes directly.
+
+The closest training and retrieval setup is the preprint by
+\href{https://arxiv.org/abs/2509.13285}{Le Vaillant and Molle}~\citeyearpar{levaillant2025timbre}.
+Their single-source experiment starts with an AudioSet-pretrained spectrogram
+transformer and draws two sounds per instrument as a positive pair. At test
+time they rank one reference sound per candidate instrument, chosen at its
+median pitch and velocity. Our CNN trains from scratch and ranks clips, so
+several notes from the same instrument can be correct and their order matters.
+They also find that the instrument-ID classifier embedding beats their
+contrastive variants on single-source queries. We compare a classifier and
+SupCon on the same note pool to see whether that ordering holds for clip
+retrieval.
+
+Our loss comes from
+\href{https://proceedings.neurips.cc/paper_files/paper/2020/hash/d89a66c7c80a29b1bdbab0f2a1a94af8-Abstract.html}{Khosla et al.}~\citeyearpar{khosla2020supervised},
+who use all other same-class examples in a batch as positives for an image
+embedding. With instrument IDs as labels, each anchor in our batch has seven
+positive notes. They can differ from the anchor in pitch or velocity. Our
+audio-word baseline instead applies the skip-gram objective of
+\href{https://arxiv.org/abs/1301.3781}{Mikolov et al.}~\citeyearpar{mikolov2013word2vec}
+to quantized spectrogram patches: it predicts context within a clip without
+using instrument IDs to connect different notes.
+
+Instrument identity is a narrower target than perceptual timbre similarity.
+\href{https://doi.org/10.1186/s13636-020-00187-z}{Lostanlen et al.}~\citeyearpar{lostanlen2021scattering}
+ask listeners to group isolated notes by sound, then learn a distance from
+those judgments using features that track changes over time and frequency.
+Our relevance labels instead come from NSynth IDs: two different acoustic
+strings can sound alike and still count as a mismatch. That distinction
+matters when interpreting the string errors in our evaluation.
+
+\section{Dataset and Evaluation}
+We use \href{https://magenta.tensorflow.org/datasets/nsynth}{NSynth}, a dataset
+of isolated notes with instrument, family, pitch, and velocity
+labels~\cite{engel2017nsynth}. Each clip in our experiment is four seconds at
+16 kHz. An instrument ID identifies the source, while the family puts sources
+into groups such as string or keyboard. Pitch and velocity describe individual
+notes. The CNN is trained on the instrument ID; the other labels are useful
+for analyzing its errors.
+
+\begin{table}[t]
+\centering
+\caption{Primary split within the NSynth test archive. Each instrument appears
+in exactly one partition.}
+\label{tab:splits}
+\begin{tabular}{lrr}
+\toprule
+Partition & Instruments & Clips \\
+\midrule
+Train & 22 & 1,755 \\
+Development & 5 & 420 \\
+Held-out & 26 & 1,921 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The primary experiment uses the 4,096 notes in the NSynth test archive to
+make our own instrument-disjoint split. At the mid-point we sorted the 53
+instrument IDs and took alternating IDs to form a 27-instrument fit set and a
+26-instrument evaluation set. For the final CNN, we keep the same 26 held-out
+IDs so that the baselines and the CNN can be scored on the same clips. We
+draw five of the 27 fit IDs for development with seed 1337 and use the other
+22 for training. We keep every clip from each assigned ID; there is no clip
+cap in this experiment. Table~\ref{tab:splits} gives the size of each partition.
+This split is not the full official NSynth benchmark. The held-out instruments
+were used to evaluate our mid-point baselines, but were not used to train or
+choose the final CNN checkpoint.
+
+\paragraph{Relevance and ranking.}
+On each evaluation partition, every clip is a query and the remaining clips
+form its gallery. We normalize embeddings to unit length and rank by cosine
+similarity, which then equals their dot product. A relevant result shares the
+query's exact instrument ID, regardless of pitch. We exclude the query from
+both the ranking and the relevant-item count. A query with no other relevant
+item would be excluded from the mean; all our held-out queries have at least
+one match. We corrected the mid-point metric implementation, which put the
+query at the bottom of its own ranking but still counted it as relevant. All
+methods in our result tables use the corrected evaluator.
+
+\paragraph{Metrics.}
+Precision at $k$ (P@$k$) is the fraction of the first $k$ results that are
+relevant. P@1 answers whether the very first result is a match. Recall at $k$
+(R@$k$) is the number of relevant results in the first $k$ divided by all the
+relevant clips in the gallery for that query. Average precision (AP) averages
+the precision at the ranks where relevant results occur. Mean average precision
+(mAP) averages AP over queries, so it rewards good ordering beyond the first
+hit. All reported scores give equal weight to queries, which means instruments
+with more notes contribute more. The denominator of recall grows with the
+number of other clips from an instrument, so a low R@10 does not necessarily
+mean few of the first ten results were useful.
+
+\section{Methods}
+\paragraph{MFCC baseline.}
+The mel scale groups frequencies more finely at the low end than at the high
+end. A mel spectrogram gives the power in each such band over time. To get
+mel-frequency cepstral coefficients (MFCCs), we take the log-power mel features
+and apply a discrete cosine transform across the bands. Keeping the first 20
+coefficients describes the smooth shape of the spectrum rather than each bin
+individually. For each coefficient we take its mean and standard deviation
+over all frames. The resulting 40-element vector is normalized, then ranked
+by cosine similarity. This is a nearest-neighbor baseline that needs no fit
+data. It gives a compact description of the note but does not preserve when
+features occur.
+
+\paragraph{Audio-word baseline.}
+We convert each note to a log-mel spectrogram using a 1,024-sample window, a
+256-sample hop, and 80 mel bands. It has 251 frames and is clipped to an 80 dB
+range relative to its peak. We tile it into non-overlapping $16\times16$
+patches, dropping the incomplete block at the end. Each 256-element patch is
+standardized using fit patches; a $k$-means codebook maps it to the nearest of
+512 centroids. A codebook is a fixed set of representative patches. Replacing
+each patch with its centroid's index turns the clip into 75 tokens.
+
+The saved mid-point model learned 128-dimensional token vectors with
+skip-gram. For a token in a fit clip, the model predicts context tokens within
+five positions on either side. The codebook was fit for 25 iterations; the
+skip-gram schedule used 4,096 batches. For each clip we take the mean of its
+input-side token vectors, then normalize that mean. We reuse the saved artifacts rather than choose
+audio-word settings on the new development partition. They use 27 fit
+instruments, including the five used for CNN development, while CNN weights
+are fit on 22. Both models exclude all 26 evaluation instruments from fitting.
+
+\paragraph{Convolutional encoder.}
+The CNN starts from the same 80-by-251 log-mel input. We standardize it with
+a single mean and standard deviation computed on training clips only. There
+are four blocks with 32, 64, 128, and 128 channels. Each applies a $3\times 3$
+convolution, batch normalization, a rectifier, and $2\times2$ max pooling. The
+first convolution has stride two; the other three have stride one. An adaptive
+average pool puts the last activation map onto a $2\times4$ grid. A linear
+layer maps that grid to 128 numbers, and we normalize the vector to unit
+length for both training and retrieval.
+
+The convolutions see neighboring time frames before pooling, so a feature can
+depend on how the sound changes across a local region. The grid keeps coarse
+time and frequency position instead of averaging every feature over the
+whole clip. That gives the encoder a way to distinguish an onset from a
+sustained part of a note. Neither pooled baseline can use that information
+directly. We test the combined model change; a comparison with the baselines
+alone does not isolate which part of the CNN accounts for the gain.
+
+\paragraph{Supervised contrastive objective.}
+Each batch samples 16 training instruments and eight distinct clips from
+each. For an anchor clip, the seven others with its instrument ID form the
+positive set $P(i)$. All other clips in the batch are negatives. With unit
+embeddings $z$ and temperature $\tau$, the loss for anchor $i$ is
+\[
+\ell_i = -\frac{1}{|P(i)|}\sum_{p \in P(i)}
+\log\frac{\exp(z_i^\top z_p/\tau)}
+{\sum_{a\ne i}\exp(z_i^\top z_a/\tau)}.
+\]
+The denominator uses both positives and negatives, excluding the anchor. The
+loss raises the relative similarity of the positives, and $\tau$ controls
+how strongly similarity differences affect that ratio. Since positives are
+labeled by instrument, a different pitch is not a reason to push a match
+away. The training sampler does not force positives to differ in pitch. We
+use AdamW with learning rate $0.001$ and weight decay $0.0001$, training at
+most 30 epochs per setting in the primary experiment. An epoch is 14 batches
+sampled independently; an individual recording need not appear every epoch.
+
+\section{Experiments}
+\paragraph{Development and model selection.}
+As a sanity check, we trained on a fixed set of eight notes from each of four
+training instruments. The training-set mAP went from 0.811 to 1.000 after 40
+updates. This checks that the network and objective can learn a small subset;
+it is not a held-out score. We then held the primary split, architecture,
+optimizer, and batch schedule fixed and compared two temperatures. For each
+one, we picked the earliest checkpoint with the highest development mAP.
+The best checkpoint overall used $\tau=0.1$ at epoch 10
+(Table~\ref{tab:dev}). Both settings reached perfect development P@1 at their
+selected checkpoints. We chose by mAP because equally good first matches can
+hide differences down the ranked list. We froze the checkpoint before
+scoring held-out clips and did not refit it on the development set.
+
+\begin{table}[t]
+\centering
+\caption{Temperature comparison on 420 development clips from five
+instruments. Each row shows that setting's best development checkpoint.}
+\label{tab:dev}
+\begin{tabular}{rrrr}
+\toprule
+$\tau$ & Epoch & mAP & P@1 \\
+\midrule
+\tableinput{\primaryassets/dev.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table*}[t]
+\centering
+\caption{Results on the same 1,921 queries and gallery clips from 26 held-out
+instruments. The query itself is removed for every method.}
+\label{tab:primary}
+\begin{tabular}{lrrrrr}
+\toprule
+Method & mAP & P@1 & P@5 & P@10 & R@10 \\
+\midrule
+\tableinput{\primaryassets/held-out.tex}
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\paragraph{Matched held-out comparison.}
+Table~\ref{tab:primary} shows that the CNN places relevant clips earlier in
+the ranking than either baseline. Its mAP is 0.656, compared with 0.346 for
+MFCC and 0.198 for audio-words. The change from MFCC at P@1 is about six
+percentage points, while the change at P@10 is about 25 points. A query can
+have one obvious nearest neighbor and many harder matches at other pitches or
+velocities. The larger gain at P@10 suggests the CNN is doing more than
+recovering that one easy match. This fits the training objective, which
+raises the relative score of multiple positive notes rather than just the
+easiest example.
+
+MFCC is still a strong baseline for a first match. On this split it gets 90.2\%
+of top results right without fitting a model. Its coarse description of the
+spectral envelope can separate many sources, even though it discards frame
+order. The audio-word results are lower despite learning from more instruments.
+The context task never asks whether two distinct notes came from the same
+instrument, and equal-weight pooling discards the order of the tokens. An
+audio word at attack and the same word during sustain affect the clip vector
+in the same way. The score comparison is consistent with those explanations
+but does not test them separately.
+
+\paragraph{Scale-up with the official training archive.}
+We also trained the encoder from scratch on the official NSynth train archive
+to test the method with more training instruments. We kept instruments with
+at least ten clips and set aside 114 of the 953 training-archive IDs for
+development (12\%, selected with seed 1337). We sampled at most 24 clips per
+training instrument and at most 20 per development instrument, yielding
+20,136 training clips from 839 instruments and 2,280 development clips. We
+used the same architecture, batch composition, and optimizer, with 12 epochs
+per temperature. Table~\ref{tab:scaledev} shows that $\tau=0.2$ won by a small
+margin on this development set. We evaluated the frozen checkpoint at epoch 12
+against MFCC on all 4,096 clips from the 53 official test instruments.
+
+\begin{table}[t]
+\centering
+\caption{Scale-up temperature comparison on 2,280 dev clips from 114
+instruments, all drawn from the official NSynth train archive.}
+\label{tab:scaledev}
+\begin{tabular}{rrrr}
+\toprule
+$\tau$ & Epoch & mAP & P@1 \\
+\midrule
+\tableinput{\scaleassets/dev.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table*}[t]
+\centering
+\caption{Scale-up results on the full NSynth test archive: 4,096 clips from 53
+instruments. Both methods use the same query and gallery protocol.}
+\label{tab:scale}
+\begin{tabular}{lrrrrr}
+\toprule
+Method & mAP & P@1 & P@5 & P@10 & R@10 \\
+\midrule
+\tableinput{\scaleassets/held-out.tex}
+\bottomrule
+\end{tabular}
+\end{table*}
+
+On this gallery, the CNN scored 0.777 mAP and MFCC scored 0.227
+(Table~\ref{tab:scale}). The official test instruments are disjoint from this
+model's training and development data. The full gallery does contain the 27
+instruments used for training or development in the primary experiment, so
+it is not a new holdout for the project as a whole. The larger run changes
+both training data and the gallery. Its within-gallery comparison is useful;
+the difference between the two CNN scores alone does not measure the effect
+of adding more training instruments.
+
+\paragraph{More notes or more updates?}
+We held the 839 fitting instrument IDs and both evaluation partitions fixed.
+We expanded the original 24-note cap to 96, then removed it, keeping all
+earlier training notes in each larger pool. We tried the same two temperatures
+with at most 3,792 updates each and selected checkpoints by dev mAP. Increasing
+the pool to 78,491 notes helped on the same gallery. Going uncapped at that
+budget did not improve test mAP further (Table~\ref{tab:budget}). Allowing up
+to 47,952 updates with the uncapped pool raised mAP to 0.859. The selected
+checkpoint used $\tau=0.1$ and 37,962 updates; by then the sampler had drawn
+every fitting note at least once.
+
+\begin{table}[t]
+\centering
+\caption{Training-pool comparison on the same development and full official
+test galleries. The first three rows have the same maximum update budget per
+setting. The last row allows 47,952 updates.}
+\label{tab:budget}
+\begin{tabular}{lrrr}
+\toprule
+Training pool & Notes & Dev mAP & Test mAP \\
+\midrule
+\tableinput{\followupassets/scaling.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{What the training objective changes.}
+With the same uncapped pool, encoder, and maximum update budget, we trained
+a classifier with cross-entropy. A linear head predicted training instrument
+IDs from the unit embedding. We scaled its logits by 16 during training and
+removed the head for retrieval. We tried
+AdamW learning rates 0.001 and 0.003 and selected 0.001 by dev mAP (0.727).
+The classifier scored 0.783 mAP and 0.983 P@1, versus 0.859 and 0.981 for
+SupCon. The classifier was slightly better at finding one correct clip;
+SupCon placed the other correct clips higher overall. We also tried sampling
+distinct pitches within each instrument whenever possible. That variant
+scored 0.861 mAP, only 0.003 above ordinary SupCon. Resampling the 53 query
+instruments with the gallery fixed gave a 95\% interval of $[-0.010,0.015]$
+for the difference, so these runs do not distinguish the two samplers clearly.
+
+We also checked the objectives on four 80-instrument galleries drawn from
+the official training archive. For each gallery, we left its instrument IDs
+out of fitting, used at most 96 notes per fitting instrument, and selected
+both models on the original 114 development IDs. Each gallery had 20 notes
+per instrument. SupCon averaged 0.772 mAP across the four galleries, compared
+with 0.707 for cross-entropy and 0.186 for MFCC. SupCon led in all four. The
+fitted models share much of their training data, so these galleries check
+sensitivity to the held-out IDs rather than provide independent replications.
+
+\section{Discussion}
+\paragraph{What development examples show.}
+We drew 32 development queries uniformly without replacement with seed 1337
+and inspected their first five results. Every one of those five results was
+relevant for each of the 32 queries. For 23 of the queries, the top result
+played a different pitch. One example is \texttt{reed\_acoustic\_037} at
+pitch 31, whose top result came from the same instrument at pitch 33. Matching
+different pitches in this sample is evidence that the CNN does not need pitch
+equality for a match. It is not evidence that the embeddings are independent
+of pitch: nine first results still matched pitch exactly, and the sample
+covers just the five development instruments. We applied the same sampling
+rule to the scale-up dev set and found three wrong first matches in 32:
+one reed query returned a string, one string returned another string, and
+one organ returned another organ. The primary held-out gallery lets us
+look more closely at that kind of within-family error.
+
+\begin{table}[t]
+\centering
+\caption{P@1 within each query family on the 26-instrument held-out set.
+The gallery still contains all families. $n$ counts queries.}
+\label{tab:families}
+\begin{tabular}{lrrrr}
+\toprule
+Family & $n$ & CNN & MFCC & Words \\
+\midrule
+\tableinput{\primaryassets/families.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Where the held-out errors cluster.}
+Table~\ref{tab:families} breaks down first-result precision by the query's
+instrument family. The CNN improved from 0.843 to 0.974 on guitar queries.
+Acoustic strings stand out in the other direction: MFCC scored 0.722 on the
+string family and the CNN scored 0.669. The CNN missed 50 of the 151 string
+queries at rank one. In 26 of those cases the query came from
+\texttt{string\_acoustic\_012} and the first result was
+\texttt{string\_acoustic\_071}; the reverse happened 23 times. These two
+directions account for 49 of the network's 66 top-result errors across all
+families. A single overall score hides how concentrated those mistakes are.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{\primaryassets/example.png}
+\caption{Held-out string query at pitch 25. The top match is a different
+instrument at the same pitch. The first correct instrument is at rank two
+and plays pitch 26. All three plots share the same color scale.}
+\label{fig:error}
+\end{figure}
+
+In Figure~\ref{fig:error}, the query is
+\texttt{string\_acoustic\_012-025-127}. The CNN puts
+\texttt{string\_acoustic\_071-025-100} first and the correct
+\texttt{string\_acoustic\_012-026-100} second. The query and the wrong match
+share strong horizontal bands at the low end and sustain until a little
+after three seconds. The correct match has a similar time envelope but its
+low bands shift with the pitch. The same-pitch clip can therefore look like a
+close match even though it is a different instrument. The plot illustrates a
+possible cause of the error. It does not show which CNN channels drove the
+decision.
+
+\paragraph{Retrieval across pitch.}
+We removed same-pitch notes from each query's gallery and recomputed the
+number of possible matches. The longer SupCon model still scored 0.858 mAP
+on the 53-instrument set. With a gap of at least an octave, its mAP was 0.829
+versus 0.744 for the classifier and 0.144 for MFCC. Four queries had no eligible
+match at that gap. The gap rule removes distractors as well as correct clips,
+so this check shows that the model retrieves across pitches, not that pitch
+has no effect. The two acoustic string IDs from Figure~\ref{fig:error} still
+account for 45 of 76 first-result misses in the longer SupCon run. A next test
+would use close-sounding instruments at the same pitch as training negatives
+to see whether the model learns to separate that pair of cues.
+
+\paragraph{One reference per instrument.}
+We picked the note closest to each instrument's median pitch, breaking ties
+by closeness to its median velocity. We used those 53 notes as a fixed gallery
+and the other 4,043 test notes as queries. Each query had one correct result.
+The longer SupCon model put it first in 87.8\% of queries, compared with
+82.7\% for cross-entropy and 23.4\% for MFCC. The order of the learned methods
+at rank one changed when we removed the extra references. That matters in
+practice: matching one representative note is different from finding a match
+among many notes from the same instrument.
+
+\section{Conclusion}
+A CNN trained to compare notes can retrieve other recordings of instruments
+it did not see in training. On the matched 26-instrument comparison, it lifts
+mAP from 0.346 for MFCC to 0.656. On the larger matched gallery, SupCon also
+ranks the full set of relevant notes better than cross-entropy, though
+cross-entropy is slightly ahead at rank one. More updates helped when training
+from the uncapped pool. The repeated string confusion shows that retrieving
+across pitches and separating close-sounding instruments are different
+problems.
+
+\paragraph{Code and data.}
+Code and reproduction commands: \repoLink. Dataset:
+\href{https://magenta.tensorflow.org/datasets/nsynth}{NSynth}.
+
+\clearpage
+\bibliography{main}
+\bibliographystyle{icml2021}
+\end{document}
