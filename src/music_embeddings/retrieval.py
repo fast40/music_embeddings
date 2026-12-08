@@ -37,6 +37,7 @@ def mfcc_embeddings(records, data_dir):
 
 
 def evaluate(emb, labels, k_values=(1, 5, 10)):
+    emb, labels = emb.float().cpu(), labels.cpu()
     sims = emb @ emb.T
     sims.fill_diagonal_(float("-inf"))
     # the query itself sorts last (-inf); drop it so it is not counted as a match
