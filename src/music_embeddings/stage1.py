@@ -168,15 +168,30 @@ def normalize(x, stats):
     return (x.float() - stats[0]) / stats[1]
 
 
+def train_stats(x):
+    """Global train-only moments without a full float32 copy of a large cache."""
+    if x.numel() < 30_000_000:
+        x32 = x.float()
+        return x32.mean().item(), x32.std().item()
+    moments = [torch.var_mean(block.float(), correction=0) for block in x.split(256)]
+    counts = [block.numel() for block in x.split(256)]
+    vars_, means = (torch.stack(items).double() for items in zip(*moments, strict=True))
+    weights = torch.tensor(counts, dtype=torch.float64, device=x.device)
+    mean = (means * weights).sum() / weights.sum()
+    var = ((vars_ + (means - mean).square()) * weights).sum() / (weights.sum() - 1)
+    return mean.item(), var.sqrt().item()
+
+
 @torch.inference_mode()
 def embeddings(model, x, stats):
     model.eval()
     return torch.cat([model(normalize(chunk, stats)) for chunk in x.split(128)])
 
 
-def train(run, temperature, epochs, smoke=False):
+def train(run, temperature, epochs, smoke=False, seed=SEED, steps_per_epoch=None,
+          bounded_stats=False):
     start = time.monotonic()
-    torch.manual_seed(SEED)
+    torch.manual_seed(seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     amp = device == "cuda"
     x, y, _ = read_split(run, "train", device)
@@ -185,19 +200,23 @@ def train(run, temperature, epochs, smoke=False):
         x, y = x[chosen], y[chosen]
     else:
         dev_x, dev_y, _ = read_split(run, "dev", device)
-    x32 = x.float()
-    stats = (x32.mean().item(), x32.std().item())
-    del x32
+    if bounded_stats:
+        stats = train_stats(x)
+    else:
+        x32 = x.float()
+        stats = (x32.mean().item(), x32.std().item())
+        del x32
     model = Encoder().to(device, memory_format=torch.channels_last)
     opt = torch.optim.AdamW(model.parameters(), lr=0.001, weight_decay=0.0001)
     scaler = torch.amp.GradScaler(device, enabled=amp)
-    steps = 40 if smoke else math.ceil(len(x) / 128)
+    steps = 40 if smoke else (steps_per_epoch or math.ceil(len(x) / 128))
     best = None
     name = f"temp-{temperature:g}"
-    config = {"temperature": temperature, "epochs": epochs, "seed": SEED, "steps_per_epoch": steps,
+    config = {"temperature": temperature, "epochs": epochs, "seed": seed, "steps_per_epoch": steps,
               "instruments_per_batch": 16, "clips_per_instrument": 8,
               "learning_rate": 0.001, "weight_decay": 0.0001, "amp": amp,
               "torch": torch.__version__, "device": device, "stats": stats,
+              "bounded_stats": bounded_stats,
               "manifest_sha256": sha(run / "splits.json")}
     logs = []
     if smoke:
@@ -205,7 +224,7 @@ def train(run, temperature, epochs, smoke=False):
     for ep in range(1, epochs + 1):
         model.train()
         batches = ([list(range(len(x)))] * steps if smoke
-                   else balanced_batches(y, SEED + ep, steps))
+                   else balanced_batches(y, seed + ep, steps))
         for batch in batches:
             ix = torch.tensor(batch, device=device)
             opt.zero_grad(set_to_none=True)
@@ -342,6 +361,9 @@ def main():
     fit = sub.add_parser("train")
     fit.add_argument("--temperature", type=float, required=True)
     fit.add_argument("--epochs", type=int, default=30)
+    fit.add_argument("--seed", type=int, default=SEED)
+    fit.add_argument("--steps-per-epoch", type=int)
+    fit.add_argument("--bounded-stats", action="store_true")
     select = sub.add_parser("freeze")
     select.add_argument("temperatures", type=float, nargs="+")
     ev = sub.add_parser("score")
@@ -358,7 +380,10 @@ def main():
     elif args.command == "smoke":
         train(args.run, 0.1, 1, smoke=True)
     elif args.command == "train":
-        train(args.run, args.temperature, args.epochs)
+        if args.epochs <= 0 or (args.steps_per_epoch is not None and args.steps_per_epoch <= 0):
+            parser.error("epochs and steps per epoch must be positive")
+        train(args.run, args.temperature, args.epochs, seed=args.seed,
+              steps_per_epoch=args.steps_per_epoch, bounded_stats=args.bounded_stats)
     elif args.command == "freeze":
         freeze(args.run, args.temperatures)
     elif args.command == "score":
