@@ -160,11 +160,11 @@ def main():
 
     splits = make_splits(args)
     x_tr, y_tr, _ = to_gpu(splits["train"], device)
-    x_dev, y_dev, _ = to_gpu(splits["dev"], device)
+    x_dev, y_dev, dev_meta = to_gpu(splits["dev"], device)
     n_classes = int(y_tr.max()) + 1
     mean, std = x_tr.float().mean().item(), x_tr.float().std().item()
     sizes = {k: {"clips": len(v[2]), "instruments": len({v[1][r]["instrument"] for r in v[2]})} for k, v in splits.items()}
-    print("sizes:", sizes)
+    print("sizes:", sizes, flush=True)
     (run / "config.json").write_text(json.dumps({**vars(args), "sizes": sizes, "mean": mean, "std": std}, indent=2))
 
     model = CNN(n_classes, dropout=args.dropout).to(device).to(memory_format=torch.channels_last)
@@ -203,7 +203,7 @@ def main():
             "elapsed_s": round(time.time() - t_start, 1),
         }
         history.append(row)
-        print(json.dumps(row))
+        print(json.dumps(row), flush=True)
         if dev_m["mAP"] > best:
             best = dev_m["mAP"]
             torch.save({"model": model.state_dict(), "epoch": epoch, "n_classes": n_classes}, run / "best.pt")
@@ -216,6 +216,8 @@ def main():
     emb = embed_all(model, x_te, mean, std)
     test_m = evaluate(emb, y_te)
     torch.save({"emb": emb.cpu(), "meta": te_meta}, run / "test_embeddings.pt")
+    dev_emb = embed_all(model, x_dev, mean, std)
+    torch.save({"emb": dev_emb.cpu(), "meta": dev_meta}, run / "dev_embeddings.pt")
     result = {"best_epoch": ckpt["epoch"], "best_dev_mAP": best, "test": test_m, "sizes": sizes,
               "train_minutes": round((time.time() - t_start) / 60, 2)}
     (run / "metrics.json").write_text(json.dumps(result, indent=2))
