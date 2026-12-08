@@ -201,3 +201,35 @@ Findings:
   bass_electronic_025-022-050 (same pitch/velocity), then two correct.
 - MFCC has errors the CNN doesn't: keyboard_electronic_098 → bass_synthetic_068 /
   keyboard_electronic_002 (12 + 11), guitar_acoustic_010 → guitar_electronic_028 (18).
+
+### Full-protocol dev experiments (18:56–19:17)
+
+Same split as above (839 train / 114 dev / 53 test; train capped at 100
+clips per instrument). Selection by **dev mAP only**.
+
+| Run | lr | pitch shift | best epoch | **dev mAP** | final train acc | ~min |
+|---|---|---|---|---|---|---|
+| clf_full_cap100_lr1e-3 | 1e-3 | 0 | 25 | 0.781 | 0.961 | 10.4 |
+| **clf_full_cap100_lr3e-4** | 3e-4 | 0 | 25 | **0.786** ← chosen | 0.945 | 10.5 |
+| clf_full_cap100_lr1e-3_ps2 | 1e-3 | ±2 bins | 29 | 0.772 | 0.954 | 10.7 |
+
+- Pitch shift hurt dev mAP again (0.772 vs 0.781 at the same lr), matching the
+  mid-point-split result. Two protocols, same direction, so we drop it.
+- lr 3e-4 vs 1e-3 differs by only 0.005 dev mAP; treat as roughly a tie that
+  happens to favor 3e-4.
+- Held-out scores of these runs (computed by the script, not used for selection):
+  lr1e-3 0.787, **lr3e-4 0.795**, ps2 0.781 mAP; P@1 0.985 / 0.983 / 0.985.
+
+**Chosen full-protocol model (by dev):** lr 3e-4, no pitch shift →
+**53-instrument test mAP 0.795, P@1 0.983, P@5 0.979, P@10 0.970, R@10 0.125**
+(vs MFCC 0.227 / 0.876 / 0.704 / 0.587 / 0.077).
+
+### Next: train on ALL train-split clips (19:19 →)
+
+`clf_full_all_lr3e-4`: chosen settings, but the training set is every clip of
+the 839 train instruments (no 100-clip cap; cache `data/cache/train_all`,
+289,205 clips over all 953 instruments). Dev = **exactly the same 2,280 dev
+clips** as the capped runs (drawn from `runs/cache/train_cap100` via
+`--dev-cache`), so its dev mAP is directly comparable to the table above.
+Input mean/std now computed exactly in chunks (verified identical to the old
+code on the mid-point split: −26.1699 / 20.2554).
