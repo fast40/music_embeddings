@@ -27,3 +27,50 @@ packed. Checksums are optional: add `scripts/nsynth.sha256` with one
 uv sync
 uv run python -c "import music_embeddings"
 ```
+
+## Reproduce the final results (branch `classifier`)
+
+Dataset: [NSynth](https://magenta.tensorflow.org/datasets/nsynth), jsonwav format,
+downloaded with `scripts/download_nsynth.sh` into `data/`. Tested with Python 3.14,
+torch 2.15 (CUDA), torchaudio 2.11 on one RTX 3090 Ti. All commands run from the
+repo root. Splits are recreated deterministically from the seeds below; result
+summaries (config, per-epoch dev history, metrics, error analysis) are committed
+under `results/`.
+
+```bash
+uv sync
+./scripts/download_nsynth.sh --split test --split train
+
+# 1. Mid-point baselines with the fixed evaluator (26 eval instruments)
+uv run python src/music_embeddings/audio_corpus.py --data-dir data/nsynth-test --workdir runs/midterm_rerun
+uv run python scripts/run_engine.py --workdir runs/midterm_rerun
+uv run python src/music_embeddings/retrieval.py --workdir runs/midterm_rerun --data-dir data/nsynth-test
+
+# 2. Log-mel caches (80x251, mid-point settings)
+uv run python -m music_embeddings.features --data-dir data/nsynth-test  --out runs/cache/test
+uv run python -m music_embeddings.features --data-dir data/nsynth-train --out runs/cache/train_cap100 --cap 100 --min-notes 10 --seed 0
+
+# 3. MFCC (53 and 26 instruments) and audio-word baselines, saved for analysis
+uv run python scripts/baselines.py
+
+# 4. Classifier CNN, mid-point protocol (22 train / 5 dev / 26 eval); dev experiments
+uv run python -m music_embeddings.classifier --protocol midterm --run runs/clf_mid_lr1e-3 --epochs 30
+uv run python -m music_embeddings.classifier --protocol midterm --run runs/clf_mid_lr3e-4 --epochs 30 --lr 3e-4
+uv run python -m music_embeddings.classifier --protocol midterm --run runs/clf_mid_lr1e-3_ps2 --epochs 30 --pitch-shift 2
+uv run python -m music_embeddings.classifier --protocol midterm --run runs/clf_mid_lr3e-4_ps2 --epochs 30 --lr 3e-4 --pitch-shift 2
+uv run python -m music_embeddings.classifier --protocol midterm --run runs/clf_mid_lr1e-3_seed1 --epochs 30 --seed 1
+uv run python -m music_embeddings.classifier --protocol midterm --run runs/clf_mid_lr1e-3_seed2 --epochs 30 --seed 2
+
+# 5. Classifier CNN, full protocol (839 train / 114 dev train-split instruments; 53 test instruments)
+uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full_cap100_lr1e-3 --epochs 30
+uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full_cap100_lr3e-4 --epochs 30 --lr 3e-4
+uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full_cap100_lr1e-3_ps2 --epochs 30 --pitch-shift 2
+
+# 6. Error analysis (writes <file>.analysis.md next to each embeddings file)
+uv run python scripts/analysis.py runs/clf_full_cap100_lr1e-3/test_embeddings.pt runs/baselines/mfcc_53/test_embeddings.pt runs/baselines/mfcc_26/test_embeddings.pt
+```
+
+Each classifier run writes `config.json` (settings, split sizes), `history.json`
+(per-epoch train loss/accuracy and dev retrieval metrics), `best.pt` (checkpoint
+with the best dev mAP), `test_embeddings.pt`, `dev_embeddings.pt`, and
+`metrics.json` (held-out scores of the best-dev checkpoint).
