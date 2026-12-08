@@ -1,3 +1,4 @@
+import sys
 import wave
 
 import matplotlib.pyplot as plt
@@ -76,23 +77,46 @@ def save(samples, file):
         w.writeframes(normalize_volume(samples, volume=0.1).astype(np.int16).tobytes())
 
 
-full_duration = 4
+def load(file):
+    with wave.open(file, "r") as w:
+        if w.getsampwidth() != 2:
+            raise ValueError("only 16-bit wav files are supported")
+        n_channels = w.getnchannels()
+        file_sample_freq = w.getframerate()
+        frames = w.readframes(w.getnframes())
 
-samples = sin_wave(440, full_duration)
+    samples = np.frombuffer(frames, dtype=np.int16).astype(np.float64)
 
-for i in range(1, 4):
-    component_duration = full_duration / (2**i)
-    n_full_samples = int(full_duration * sample_freq)
-    n_component_samples = int(component_duration * sample_freq)
+    # stereo samples are interleaved (L, R, L, R, ...), so average them into mono
+    samples = samples.reshape(-1, n_channels).mean(axis=1)
 
-    padding = np.zeros((n_full_samples - n_component_samples,))
-    frequency = 440 * (2**i)
-    component_samples = sin_wave(frequency, component_duration)
-
-    samples = samples + np.concatenate((padding, component_samples))
+    return samples, file_sample_freq
 
 
-save(samples, "test.wav")
+def make_test_signal():
+    full_duration = 4
+
+    samples = sin_wave(440, full_duration)
+
+    for i in range(1, 4):
+        component_duration = full_duration / (2**i)
+        n_full_samples = int(full_duration * sample_freq)
+        n_component_samples = int(component_duration * sample_freq)
+
+        padding = np.zeros((n_full_samples - n_component_samples,))
+        frequency = 440 * (2**i)
+        component_samples = sin_wave(frequency, component_duration)
+
+        samples = samples + np.concatenate((padding, component_samples))
+
+    return samples
+
+
+if len(sys.argv) > 1:
+    samples, sample_freq = load(sys.argv[1])
+else:
+    samples = make_test_signal()
+    save(samples, "test.wav")
 
 spec = mel_spectogram(samples, 2048, sample_freq)
 
