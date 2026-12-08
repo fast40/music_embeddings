@@ -25,7 +25,8 @@ def main():
     cfg = json.loads((run / "config.json").read_text())
     ckpt = torch.load(run / "best.pt")
     device = torch.device("cuda")
-    model = CNN(ckpt["n_classes"], dropout=cfg["dropout"]).to(device)
+    w = cfg.get("width", 1)
+    model = CNN(ckpt["n_classes"], channels=tuple(c * w for c in (32, 64, 128, 256)), dropout=cfg["dropout"]).to(device)
     model.load_state_dict(ckpt["model"])
     model.eval()
 

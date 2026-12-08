@@ -156,6 +156,7 @@ def main():
     p.add_argument("--pitch-shift", type=int, default=0, help="max mel-bin shift (0 = off)")
     p.add_argument("--seed", type=int, default=1337, help="init/shuffle seed (also the split seed unless --split-seed)")
     p.add_argument("--split-seed", type=int, default=None, help="seed for the full-protocol dev holdout")
+    p.add_argument("--width", type=int, default=1, help="channel multiplier (1 = 32/64/128/256)")
     p.add_argument("--max-train-instruments", type=int, default=0, help="random subset of train instruments (0 = all)")
     args = p.parse_args()
 
@@ -181,7 +182,8 @@ def main():
     print("sizes:", sizes, flush=True)
     (run / "config.json").write_text(json.dumps({**vars(args), "sizes": sizes, "mean": mean, "std": std}, indent=2))
 
-    model = CNN(n_classes, dropout=args.dropout).to(device).to(memory_format=torch.channels_last)
+    channels = tuple(c * args.width for c in (32, 64, 128, 256))
+    model = CNN(n_classes, channels=channels, dropout=args.dropout).to(device).to(memory_format=torch.channels_last)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.wd)
     steps_per_epoch = (len(x_tr) + args.batch - 1) // args.batch
     sched = torch.optim.lr_scheduler.OneCycleLR(
