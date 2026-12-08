@@ -1,5 +1,5 @@
 # NSynth dataset downloads
-data/
+data
 *.tfrecord
 *.jsonwav.tar.gz
 test.py
@@ -12,3 +12,4 @@ __pycache__/
 
 # experiment artifacts
 runs/
+test.wav
