@@ -1,0 +1,35 @@
+{
+  "protocol": "full",
+  "run": "runs/clf_full_all_lr3e-4_w2",
+  "test_cache": "runs/cache/test",
+  "train_cache": "data/cache/train_all",
+  "dev_cache": "runs/cache/train_cap100",
+  "dev_frac": 0.12,
+  "dev_cap": 20,
+  "epochs": 30,
+  "batch": 128,
+  "lr": 0.0003,
+  "wd": 0.0001,
+  "dropout": 0.2,
+  "pitch_shift": 0,
+  "seed": 1337,
+  "split_seed": null,
+  "width": 2,
+  "max_train_instruments": 0,
+  "sizes": {
+    "train": {
+      "clips": 255623,
+      "instruments": 839
+    },
+    "dev": {
+      "clips": 2280,
+      "instruments": 114
+    },
+    "test": {
+      "clips": 4096,
+      "instruments": 53
+    }
+  },
+  "mean": -26.1376175721441,
+  "std": 20.074732828845434
+}

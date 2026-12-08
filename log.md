@@ -519,3 +519,21 @@ Replaces the chosen model only if dev mAP > 0.824 (decision rule above).
 
 README check (21:30): all 28 `uv run python ...` commands in the README parse
 against their scripts' argument parsers (no typos in flags or paths).
+
+### Result (22:52): wide model on all clips, `clf_full_all_lr3e-4_w2`
+
+| Run | params | best epoch | dev mAP | test mAP | P@1 | min |
+|---|---|---|---|---|---|---|
+| clf_full_all_lr3e-4 (width 1, **chosen**) | 1.39M | — | 0.814 | 0.823 | 0.989 | — |
+| clf_full_all_lr3e-4_w2 (width 2) | 5.12M | 20 | 0.814 | 0.833 | 0.990 | 82.2 |
+
+- Dev mAP is a tie (0.8137 vs 0.814), so under the pre-set rule (must beat dev by
+  >0.01) the chosen model stays `clf_full_all_lr3e-4`. Headline numbers unchanged.
+- Its test mAP is 0.010 higher, but it was not selected on dev, so it must not be
+  reported as the result. At most: "a 2x wider network tied on dev".
+- Context (Kasra's report, same 53 test instruments): SupCon long run 0.859,
+  his cross-entropy classifier 0.783.
+
+Also at 22:09 someone ran `git checkout main` + `git pull` in the main repo folder
+(not this pipeline; no commits to main). From 22:32 on, `classifier` commits are
+made from a separate worktree, `~/github/music_embeddings_classifier`.
