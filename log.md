@@ -265,3 +265,32 @@ recordings/models of the same acoustic instrument (several acoustic string
 especially at the same pitch. Pitch is a partial confounder: same-pitch notes of
 a sibling instrument are the main thing that beats a same-instrument note at a
 different pitch.
+
+### Figures (`scripts/figures.py`, committed in `results/figures/`)
+
+- `dev_curves.png`: dev mAP per epoch for the three full-protocol dev runs. All
+  plateau around epoch 20–25; pitch-shift (green) is noisier early and ends lowest.
+- `failure_0.png`: chosen model, query string_acoustic_071-047-025. Top-1 is
+  string_acoustic_012-047-025 (**cosine 0.999**, wrong); first correct clip is
+  string_acoustic_071-049-025 at **rank 4** (cosine 0.982). Panels share one dB
+  color scale.
+- `failure_1.png`: query bass_electronic_027-061-127 → top-1
+  bass_electronic_025-061-127 (wrong, same pitch and velocity).
+
+**Measured near-duplicate evidence** (mean absolute log-mel difference per cell,
+in dB, computed from the test cache):
+
+| compared with query string_acoustic_071-047-025 | mean |Δ| dB |
+|---|---|
+| string_acoustic_012-047-025 (other instrument, **same** pitch/velocity) | **1.15** |
+| string_acoustic_080-048-025 (other instrument, +1 semitone) | 6.03 |
+| string_acoustic_071-049-025 (**same** instrument, +2 semitones) | 6.61 |
+| string_acoustic_071-046-025 (**same** instrument, −1 semitone) | 7.28 |
+
+Across all 12 pitch/velocity pairs that string_acoustic_012 and 071 share in
+the test split, the mean difference is 3.16 dB. So at matching pitch these two
+"instruments" are closer to each other than either is to itself one semitone
+away. The CNN's main remaining error is mostly a property of the labels/data
+(two near-identical sampled instruments), not something any timbre model
+should be expected to separate. Same conclusion the mid-point reached from its
+Figure 1, now with a number attached.
