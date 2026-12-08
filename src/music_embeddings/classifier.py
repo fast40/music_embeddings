@@ -63,6 +63,8 @@ def make_splits(args):
     rng = random.Random(split_seed)
     dev = sorted(rng.sample(instruments, round(args.dev_frac * len(instruments))))
     train = [i for i in instruments if i not in set(dev)]
+    if args.max_train_instruments:
+        train = sorted(random.Random(split_seed).sample(train, args.max_train_instruments))
     test = sorted({r["instrument"] for r in test_index})
     assert not set(train) & set(test) and not set(dev) & set(test)
     return {
@@ -154,6 +156,7 @@ def main():
     p.add_argument("--pitch-shift", type=int, default=0, help="max mel-bin shift (0 = off)")
     p.add_argument("--seed", type=int, default=1337, help="init/shuffle seed (also the split seed unless --split-seed)")
     p.add_argument("--split-seed", type=int, default=None, help="seed for the full-protocol dev holdout")
+    p.add_argument("--max-train-instruments", type=int, default=0, help="random subset of train instruments (0 = all)")
     args = p.parse_args()
 
     torch.manual_seed(args.seed)
