@@ -38,10 +38,9 @@ mel-frequency cepstral coefficients (MFCCs) scored 0.227. In a smaller matched
 comparison with our mid-point baselines, trained on 22 instruments and tested
 on 26, the network scored 0.656 against 0.346 for MFCCs and 0.198 for pooled
 audio-word embeddings, and returned the right instrument first for 96.6\% of
-queries. When the top result was wrong, it was usually because two similar
-acoustic string instruments, \texttt{string\_acoustic\_012} and
-\texttt{string\_acoustic\_071}, were mistaken for each other, sometimes when
-the wrong one was playing the same note as the query.
+queries. When the top result was wrong, it was usually a mix up between a specific
+pair of similar-sounding acoustic instruments, \texttt{string\_acoustic\_012}
+and \texttt{string\_acoustic\_071}.
 \end{abstract}
 
 \section{Introduction}
