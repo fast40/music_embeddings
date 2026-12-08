@@ -472,3 +472,23 @@ log x-axis, MFCC as a horizontal line).
   for selection.
 - This also explains most of the gap between the mid-point-protocol CNN
   (22 instruments) and the full-protocol CNN (839).
+
+### Which layer to use as the fingerprint (21:05, `scripts/layer_check.py`)
+
+Post-hoc check on the chosen all-clips model, 53 test instruments. The layer was
+fixed to the pooled features *before* any experiment; this only confirms that
+choice, it wasn't used to select anything.
+
+| fingerprint (L2-normalized, cosine) | dim | mAP | P@1 | P@5 | P@10 | R@10 |
+|---|---|---|---|---|---|---|
+| **pooled conv features** (used) | 256 | **0.823** | **0.989** | **0.984** | **0.978** | **0.126** |
+| class scores (logits, pre-softmax) | 839 | 0.819 | 0.987 | 0.981 | 0.975 | 0.126 |
+| softmax probabilities | 839 | 0.760 | 0.954 | 0.923 | 0.904 | 0.117 |
+
+- The pooled layer is best, and the softmax layer is clearly worst: softmax pushes
+  each clip toward "100% one training instrument", so two clips of an unseen
+  instrument get matched only if they're squashed onto the same *training*
+  instrument. The pooled features keep the full description of the sound.
+- Logits are close to the pooled layer because they're just a linear map of it.
+- (Pooled mAP here is 0.8235 vs 0.8233 in `metrics.json`: this script runs in
+  fp32, training-time eval used bf16 autocast.)

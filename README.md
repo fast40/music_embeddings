@@ -83,6 +83,9 @@ uv run python scripts/analysis.py runs/clf_full_cap100_lr3e-4/test_embeddings.pt
 uv run python scripts/analysis.py runs/clf_full_all_lr3e-4/test_embeddings.pt runs/clf_full_all_lr3e-4/dev_embeddings.pt --examples 10
 uv run python scripts/analysis.py runs/baselines/audioword_26/test_embeddings.pt runs/clf_mid_lr1e-3/test_embeddings.pt
 
+# 6b. Which layer makes the best fingerprint (pooled vs logits vs softmax)
+uv run python scripts/layer_check.py --run runs/clf_full_all_lr3e-4
+
 # 7. Figures (results/figures/)
 uv run python scripts/figures.py --runs runs/clf_full_cap100_lr1e-3 runs/clf_full_cap100_lr3e-4 runs/clf_full_cap100_lr1e-3_ps2 \
   --embeddings runs/clf_full_cap100_lr3e-4/test_embeddings.pt --notes string_acoustic_071-047-025 bass_electronic_027-061-127
