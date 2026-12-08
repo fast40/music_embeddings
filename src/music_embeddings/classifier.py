@@ -56,6 +56,7 @@ def make_splits(args):
             "test": (mels, index, rows_for(index, final)),
         }
     train_mels, train_index = load_cache(args.train_cache)
+    dev_mels, dev_index = load_cache(args.dev_cache or args.train_cache)
     test_mels, test_index = load_cache(args.test_cache)
     instruments = sorted({r["instrument"] for r in train_index})
     rng = random.Random(args.seed)
@@ -65,7 +66,7 @@ def make_splits(args):
     assert not set(train) & set(test) and not set(dev) & set(test)
     return {
         "train": (train_mels, train_index, rows_for(train_index, train)),
-        "dev": (train_mels, train_index, rows_for(train_index, dev, cap=args.dev_cap, seed=args.seed)),
+        "dev": (dev_mels, dev_index, rows_for(dev_index, dev, cap=args.dev_cap, seed=args.seed)),
         "test": (test_mels, test_index, rows_for(test_index, test)),
     }
 
@@ -141,6 +142,7 @@ def main():
     p.add_argument("--run", required=True, help="output dir, e.g. runs/clf_mid")
     p.add_argument("--test-cache", default="runs/cache/test")
     p.add_argument("--train-cache", default="runs/cache/train_cap100")
+    p.add_argument("--dev-cache", default="", help="cache to draw dev clips from (default: train cache)")
     p.add_argument("--dev-frac", type=float, default=0.12)
     p.add_argument("--dev-cap", type=int, default=20)
     p.add_argument("--epochs", type=int, default=30)
@@ -162,7 +164,14 @@ def main():
     x_tr, y_tr, _ = to_gpu(splits["train"], device)
     x_dev, y_dev, dev_meta = to_gpu(splits["dev"], device)
     n_classes = int(y_tr.max()) + 1
-    mean, std = x_tr.float().mean().item(), x_tr.float().std().item()
+    # exact mean/std over all training values, in chunks to save GPU memory
+    s1 = s2 = 0.0
+    for i in range(0, len(x_tr), 4096):
+        c = x_tr[i : i + 4096].double()
+        s1, s2 = s1 + c.sum().item(), s2 + (c * c).sum().item()
+    n = x_tr.numel()
+    mean = s1 / n
+    std = (s2 / n - mean * mean) ** 0.5
     sizes = {k: {"clips": len(v[2]), "instruments": len({v[1][r]["instrument"] for r in v[2]})} for k, v in splits.items()}
     print("sizes:", sizes, flush=True)
     (run / "config.json").write_text(json.dumps({**vars(args), "sizes": sizes, "mean": mean, "std": std}, indent=2))
