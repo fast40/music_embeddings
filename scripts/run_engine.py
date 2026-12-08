@@ -21,7 +21,11 @@ def main():
     env = os.environ.copy()
     env["WORD2VEC_CORPUS"] = str(corpus)
     env["WORD2VEC_OUT"] = str(out)
-    cmd = [sys.executable, str(REPO_ROOT / "word2vec" / "word2vec.py")]
+    engine = REPO_ROOT / "word2vec" / "word2vec.py"
+    # The original checkout can have this legacy directory moved locally.
+    if not engine.is_file():
+        engine = REPO_ROOT / "music-embeddings" / "word2vec.py"
+    cmd = [sys.executable, str(engine)]
     print("running:", " ".join(cmd))
     subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=True)
     print("wrote:", out, "and", str(out) + ".stoi")

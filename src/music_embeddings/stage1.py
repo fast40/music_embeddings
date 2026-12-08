@@ -1,16 +1,20 @@
-"""Prepare an instrument-disjoint NSynth split and cache log-Mel features."""
+"""Instrument-disjoint NSynth subset: prepare, tune, freeze, then score."""
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 import hashlib
 import json
+import math
 from pathlib import Path
 import random
 import time
 
 import torch
+from torch import nn
+from torch.nn import functional as F
 
 from music_embeddings.audio_corpus import load_mel
+from music_embeddings.retrieval import clip_embeddings, evaluate, mfcc_embeddings, rank_neighbors
 
 SEED = 1337
 
@@ -81,21 +85,237 @@ def read_split(run, split, device):
     return cache["x"].to(device), torch.tensor([labels[r["instrument"]] for r in rows], device=device), rows
 
 
+class Encoder(nn.Module):
+    def __init__(self):
+        super().__init__()
+        blocks = []
+        for i, (before, after) in enumerate(zip((1, 32, 64, 128), (32, 64, 128, 128))):
+            blocks += [nn.Conv2d(before, after, 3, stride=2 if i == 0 else 1,
+                                 padding=1, bias=False), nn.BatchNorm2d(after),
+                       nn.ReLU(inplace=True), nn.MaxPool2d(2)]
+        self.features = nn.Sequential(*blocks, nn.AdaptiveAvgPool2d((2, 4)))
+        self.linear = nn.Linear(128 * 2 * 4, 128)
+
+    def forward(self, x):
+        x = x.unsqueeze(1).contiguous(memory_format=torch.channels_last)
+        return F.normalize(self.linear(self.features(x).flatten(1)).float(), dim=1)
+
+
+def supcon(z, y, temperature):
+    mask = torch.eye(len(z), dtype=torch.bool, device=z.device)
+    same = y[:, None].eq(y) & ~mask
+    counts = same.sum(1)
+    logits = (z.float() @ z.float().T) / temperature
+    normalizer = logits.masked_fill(mask, -torch.inf).logsumexp(dim=1)
+    positive_mean = logits.masked_fill(~same, 0).sum(1) / counts
+    return (normalizer - positive_mean).mean()
+
+
+def balanced_batches(y, seed, n_steps, instruments=16, clips=8):
+    groups = defaultdict(list)
+    for idx, label in enumerate(y.tolist()):
+        groups[label].append(idx)
+    rng = random.Random(seed)
+    classes = sorted(groups)
+    if len(classes) < instruments or min(map(len, groups.values())) < clips:
+        raise ValueError("Not enough instruments or distinct clips for balanced sampling")
+    return [sum([rng.sample(groups[c], clips) for c in rng.sample(classes, instruments)], [])
+            for _ in range(n_steps)]
+
+
+def normalize(x, stats):
+    return (x.float() - stats[0]) / stats[1]
+
+
+@torch.inference_mode()
+def embeddings(model, x, stats):
+    model.eval()
+    return torch.cat([model(normalize(chunk, stats)) for chunk in x.split(128)])
+
+
+def train(run, temperature, epochs, smoke=False):
+    start = time.monotonic()
+    torch.manual_seed(SEED)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    amp = device == "cuda"
+    x, y, _ = read_split(run, "train", device)
+    if smoke:
+        chosen = torch.tensor(balanced_batches(y, SEED, 1, 4, 8)[0], device=device)
+        x, y = x[chosen], y[chosen]
+    else:
+        dev_x, dev_y, _ = read_split(run, "dev", device)
+    x32 = x.float()
+    stats = (x32.mean().item(), x32.std().item())
+    del x32
+    model = Encoder().to(device, memory_format=torch.channels_last)
+    opt = torch.optim.AdamW(model.parameters(), lr=0.001, weight_decay=0.0001)
+    scaler = torch.amp.GradScaler(device, enabled=amp)
+    steps = 40 if smoke else math.ceil(len(x) / 128)
+    best = None
+    name = f"temp-{temperature:g}"
+    config = {"temperature": temperature, "epochs": epochs, "seed": SEED, "steps_per_epoch": steps,
+              "instruments_per_batch": 16, "clips_per_instrument": 8,
+              "learning_rate": 0.001, "weight_decay": 0.0001, "amp": amp,
+              "torch": torch.__version__, "device": device, "stats": stats,
+              "manifest_sha256": sha(run / "splits.json")}
+    logs = []
+    if smoke:
+        before = evaluate(embeddings(model, x, stats), y)["mAP"]
+    for ep in range(1, epochs + 1):
+        model.train()
+        batches = ([list(range(len(x)))] * steps if smoke
+                   else balanced_batches(y, SEED + ep, steps))
+        for batch in batches:
+            ix = torch.tensor(batch, device=device)
+            opt.zero_grad(set_to_none=True)
+            with torch.autocast(device_type=device, enabled=amp):
+                z = model(normalize(x[ix], stats))
+            loss = supcon(z, y[ix], temperature)
+            if not torch.isfinite(loss):
+                raise RuntimeError("Nonfinite training loss")
+            scaler.scale(loss).backward()
+            scaler.step(opt)
+            scaler.update()
+        if smoke:
+            after = evaluate(embeddings(model, x, stats), y)["mAP"]
+            result = {"examples": len(x), "instruments": 4, "steps": steps,
+                      "before_mAP": before, "after_mAP": after, "final_loss": loss.item()}
+            write_json(run / "smoke.json", result)
+            print(result, flush=True)
+            if after <= before or after < 0.9:
+                raise RuntimeError("CNN failed the small training subset sanity check")
+            return
+        epoch = {"epoch": ep, "train_last_loss": loss.item(),
+                 "seconds": round(time.monotonic() - start, 2),
+                 **evaluate(embeddings(model, dev_x, stats), dev_y)}
+        logs.append(epoch)
+        if best is None or epoch["mAP"] > best["mAP"]:
+            best = epoch
+            torch.save({"weights": model.state_dict(), "stats": stats, "epoch": ep,
+                        "manifest_sha256": config["manifest_sha256"]}, run / f"{name}.pt")
+        print(name, epoch, flush=True)
+    if best is None:
+        raise ValueError("expected at least one epoch")
+    write_json(run / f"{name}.json", {"config": config, "best": best, "epochs": logs})
+
+
+def freeze(run, temps):
+    if (run / "metrics.json").exists():
+        raise RuntimeError("Held-out scores already exist. Freeze only before evaluation.")
+    candidates = []
+    for temp in temps:
+        name = f"temp-{temp:g}"
+        result = json.loads((run / f"{name}.json").read_text())
+        result["weights"] = f"{name}.pt"
+        result["weights_sha256"] = sha(run / result["weights"])
+        candidates.append(result)
+    digest = sha(run / "splits.json")
+    if len(candidates) < 2 or any(c["config"]["manifest_sha256"] != digest for c in candidates):
+        raise ValueError("Freeze needs at least two runs on the current manifest")
+    chosen = max(candidates, key=lambda c: c["best"]["mAP"])
+    result = {"selection": "highest query-averaged dev mAP, first on exact ties",
+              "chosen": chosen, "candidates": candidates}
+    write_json(run / "selection.json", result)
+    print({"chosen": chosen["config"]["temperature"], "epoch": chosen["best"]["epoch"],
+           "dev_mAP": chosen["best"]["mAP"]}, flush=True)
+
+
+def reused_audio_words(audio_words, rows):
+    # These are the project's trusted local legacy artifacts, including an nn.Embedding object.
+    def load(name):
+        return torch.load(audio_words / name, map_location="cpu", weights_only=False)
+    meta = load("clips.pt")
+    old = {r["note"]: r for r in meta["records"] if r["split"] == "eval"}
+    if set(old) != {r["note"] for r in rows} or any(old[r["note"]]["instrument"] != r["instrument"] for r in rows):
+        raise ValueError("Saved audio-word gallery does not match the held-out manifest")
+    weight = load("embeddings.pt").weight.detach()
+    return clip_embeddings([old[r["note"]] for r in rows], weight,
+                           load("embeddings.pt.stoi"), load("codebook.pt")["codes"])
+
+
+def nearest(emb):
+    return rank_neighbors(emb)[:, 0].tolist()
+
+
+def score(data, run, audio_words):
+    selected = json.loads((run / "selection.json").read_text())["chosen"]
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    path = run / selected["weights"]
+    if sha(path) != selected["weights_sha256"]:
+        raise ValueError("Frozen checkpoint changed")
+    ckpt = torch.load(path, map_location=device, weights_only=True)
+    if ckpt["manifest_sha256"] != sha(run / "splits.json"):
+        raise ValueError("Frozen checkpoint uses a different manifest")
+    model = Encoder().to(device, memory_format=torch.channels_last)
+    model.load_state_dict(ckpt["weights"])
+    x, y, rows = read_split(run, "test", device)
+    y = y.cpu()
+    all_emb = {"cnn": embeddings(model, x, ckpt["stats"]).cpu(),
+               "mfcc": mfcc_embeddings(rows, data)}
+    if audio_words is not None:
+        all_emb["audio_words"] = reused_audio_words(audio_words, rows)
+    metrics = {name: evaluate(z, y) for name, z in all_emb.items()}
+    by_family, confusions = {}, Counter()
+    for name, z in all_emb.items():
+        counts = defaultdict(lambda: [0, 0])
+        for row, j in zip(rows, nearest(z), strict=True):
+            match = row["instrument"] == rows[j]["instrument"]
+            counts[row["family"]][0] += int(match)
+            counts[row["family"]][1] += 1
+            if name == "cnn" and not match:
+                confusions[row["instrument"], rows[j]["instrument"]] += 1
+        by_family[name] = {f: {"p1": hits / n, "hits": hits, "n": n}
+                           for f, (hits, n) in sorted(counts.items())}
+    dev_x, _, dev_rows = read_split(run, "dev", device)
+    dev_emb = embeddings(model, dev_x, ckpt["stats"]).cpu()
+    ranking = rank_neighbors(dev_emb)[:, :5].tolist()
+    sample = random.Random(SEED).sample(range(len(dev_rows)), min(32, len(dev_rows)))
+    dev_sample = []
+    for i in sample:
+        top = [dev_rows[j] for j in ranking[i]]
+        dev_sample.append({"query": dev_rows[i], "top5": top,
+                           "correct": dev_rows[i]["instrument"] == top[0]["instrument"]})
+    errors = {"dev_sample_rule": "32 uniform queries without replacement, seed 1337",
+              "dev_sample": dev_sample, "held_out_by_family": by_family,
+              "held_out_cnn_confusions": [{"query": a, "neighbor": b, "count": n}
+                                          for (a, b), n in confusions.most_common(12)]}
+    write_json(run / "analysis.json", errors)
+    torch.save(all_emb, run / "test_embeddings.pt")
+    write_json(run / "metrics.json", metrics)
+    print(metrics, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--run", type=Path, required=True)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("split")
+    sub.add_parser("smoke")
     prep = sub.add_parser("prepare")
     prep.add_argument("splits", nargs="+", choices=("train", "dev", "test"))
+    fit = sub.add_parser("train")
+    fit.add_argument("--temperature", type=float, required=True)
+    fit.add_argument("--epochs", type=int, default=30)
+    select = sub.add_parser("freeze")
+    select.add_argument("temperatures", type=float, nargs="+")
+    ev = sub.add_parser("score")
+    ev.add_argument("--audio-words", type=Path)
     args = parser.parse_args()
     args.run.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(4)
     if args.command == "split":
         make_splits(args.data, args.run)
-    else:
+    elif args.command == "prepare":
         precompute(args.data, args.run, args.splits)
+    elif args.command == "smoke":
+        train(args.run, 0.1, 1, smoke=True)
+    elif args.command == "train":
+        train(args.run, args.temperature, args.epochs)
+    elif args.command == "freeze":
+        freeze(args.run, args.temperatures)
+    elif args.command == "score":
+        score(args.data, args.run, args.audio_words)
 
 
 if __name__ == "__main__":
