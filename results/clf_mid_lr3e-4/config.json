@@ -1,0 +1,31 @@
+{
+  "protocol": "midterm",
+  "run": "runs/clf_mid_lr3e-4",
+  "test_cache": "runs/cache/test",
+  "train_cache": "runs/cache/train_cap100",
+  "dev_frac": 0.12,
+  "dev_cap": 20,
+  "epochs": 30,
+  "batch": 128,
+  "lr": 0.0003,
+  "wd": 0.0001,
+  "dropout": 0.2,
+  "pitch_shift": 0,
+  "seed": 1337,
+  "sizes": {
+    "train": {
+      "clips": 1803,
+      "instruments": 22
+    },
+    "dev": {
+      "clips": 372,
+      "instruments": 5
+    },
+    "test": {
+      "clips": 1921,
+      "instruments": 26
+    }
+  },
+  "mean": -26.169870376586914,
+  "std": 20.255380630493164
+}
