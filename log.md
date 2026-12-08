@@ -113,3 +113,91 @@ is about 0.043 (26 instruments) and 0.021 (53).
 every run, so held-out numbers exist for the non-chosen configs too
 (0.635, 0.647, 0.624). They were not used for selection. Selection used dev mAP
 only, and the chosen config is also not the best held-out one among seeds.
+
+### Classifier CNN, full protocol (18:45–18:56, `clf_full_cap100_lr1e-3`)
+
+**Data / split (verified counts from the run's `config.json`):**
+- Spectrogram cache `train_cap100`: every NSynth **train** instrument with ≥10
+  notes (all 953 qualify), at most **100 clips per instrument**, sampled with
+  `random.Random(0)` → 92,737 clips.
+- Dev = **114 instruments** (12% of 953, `random.Random(1337).sample` over sorted
+  names), capped at **20 clips each → 2,280 clips**. Dev families: organ 22,
+  bass 15, string 15, mallet 13, guitar 12, keyboard 11, reed 8, brass 7,
+  vocal 7, flute 2, synth_lead 2.
+- Train = the other **839 instruments, 81,538 clips** (classifier has 839 outputs).
+- Test = **all 53 NSynth test instruments, 4,096 clips**. Asserted disjoint from
+  train and dev in code (they come from different official splits anyway).
+- Input standardization from training clips: mean −24.98 dB, std 20.44 dB.
+
+**Training:** same model and settings as the mid-point-split run (lr 1e-3, no pitch
+shift, batch 128, 30 epochs, OneCycle, AdamW wd 1e-4, dropout 0.2, seed 1337).
+~21 s/epoch, **10.4 min total**. Train accuracy (839-way) 0.03 → 0.96. Dev mAP
+0.344 (epoch 1) → peak **0.781 at epoch 25** (chosen checkpoint), flat ~0.775–0.781
+from epoch 23 on.
+
+**Held-out result, all 53 test instruments (4,096 queries, same queries/gallery
+for both rows, fixed evaluator):**
+
+| Method | mAP | P@1 | P@5 | P@10 | R@10 |
+|---|---|---|---|---|---|
+| **Classifier CNN** (839 train instruments) | **0.787** | **0.985** | **0.980** | **0.973** | **0.125** |
+| MFCC mean+std kNN | 0.227 | 0.876 | 0.704 | 0.587 | 0.077 |
+
+R@10 ceiling on 53 instruments is 0.1314; random mAP ≈ 0.021.
+
+Compared with the mid-point-split CNN (22 train instruments, mAP 0.652 on 26
+instruments): more training instruments helps a lot, but the two numbers are on
+different query sets, so only compare each to its own MFCC row
+(26: 0.652 vs 0.346; 53: 0.787 vs 0.227).
+
+**Caveat for the report:** the 53 test instruments were never used to fit or tune
+this model, but 27 of them were used to train/tune the mid-point-split
+experiment earlier tonight (and the architecture/lr came from that experiment).
+So they're unseen by this model, but not a pristine holdout for the project as
+a whole.
+
+### Error analysis, full-protocol CNN vs MFCC on 53 test instruments
+
+Files: `results/clf_full_cap100_lr1e-3/analysis_test.md`,
+`results/mfcc_53/analysis_test.md` (`scripts/analysis.py`).
+
+P@1 by query family:
+
+| family | queries | CNN | MFCC |
+|---|---|---|---|
+| bass | 843 | 0.996 | 0.879 |
+| keyboard | 766 | 1.000 | 0.829 |
+| guitar | 652 | 0.998 | 0.840 |
+| organ | 502 | 1.000 | 0.926 |
+| **string** | 306 | **0.817** | 0.801 |
+| brass | 269 | 1.000 | 0.926 |
+| reed | 235 | 1.000 | 0.940 |
+| mallet | 202 | 1.000 | 0.886 |
+| flute | 180 | 1.000 | 0.933 |
+| vocal | 141 | 1.000 | 0.972 |
+| all | 4096 | 0.985 | 0.876 |
+
+Findings:
+- **CNN errors are almost all one cluster:** 60 wrong top-1 of 4,096, and 56 of the
+  60 are among three acoustic string instruments: string_acoustic_012 ↔ 071
+  (26 + 21), plus 080 (4 + 2 + 2 + 1). These are the same pair the mid-point
+  report showed in Figure 1 as having nearly identical spectrograms at the same
+  pitch/velocity. Strings are the only family where the CNN barely beats MFCC
+  (0.817 vs 0.801).
+- **CNN mistakes stay "close":** 58/60 wrong neighbors are the same family and
+  58/60 the same source (acoustic/electronic/synthetic). For MFCC only 47%
+  same family / 49% same source, i.e. MFCC errors jump across families
+  (e.g. flute_synthetic_000 → guitar_acoustic_010; reed_acoustic_011 →
+  vocal_acoustic_000).
+- **Pitch as a confounder:** when the CNN is wrong, the wrong neighbor has the
+  exact same pitch 57% of the time, vs 28% for correct top-1 neighbors. So
+  same-pitch notes of a similar instrument are what fool it. MFCC shows the
+  same pattern more strongly (72% vs 46%), and MFCC's correct matches are also
+  closer in pitch (1.2 vs 2.0 semitones for CNN), i.e. MFCC leans on pitch more.
+- Concrete failure examples (random sample, seed 0): string_acoustic_012-045-050 →
+  string_acoustic_071-045-050 (same pitch 45, same velocity 50); all top-3 wrong.
+  string_acoustic_071-055-050 → string_acoustic_012-055-050 (same pitch and
+  velocity), top-2 correct. bass_electronic_027-022-050 →
+  bass_electronic_025-022-050 (same pitch/velocity), then two correct.
+- MFCC has errors the CNN doesn't: keyboard_electronic_098 → bass_synthetic_068 /
+  keyboard_electronic_002 (12 + 11), guitar_acoustic_010 → guitar_electronic_028 (18).
