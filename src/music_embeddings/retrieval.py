@@ -39,7 +39,8 @@ def mfcc_embeddings(records, data_dir):
 def evaluate(emb, labels, k_values=(1, 5, 10)):
     sims = emb @ emb.T
     sims.fill_diagonal_(float("-inf"))
-    order = sims.argsort(dim=1, descending=True)
+    # the query itself sorts last (-inf); drop it so it is not counted as a match
+    order = sims.argsort(dim=1, descending=True)[:, :-1]
     ranked_labels = labels[order]
     relevance = ranked_labels == labels[:, None]
     positives = relevance.sum(1)
