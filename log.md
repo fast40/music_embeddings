@@ -233,3 +233,35 @@ clips** as the capped runs (drawn from `runs/cache/train_cap100` via
 `--dev-cache`), so its dev mAP is directly comparable to the table above.
 Input mean/std now computed exactly in chunks (verified identical to the old
 code on the mid-point split: −26.1699 / 20.2554).
+
+### Error analysis of the chosen full-protocol model (`clf_full_cap100_lr3e-4`)
+
+Files: `results/clf_full_cap100_lr3e-4/analysis_test.md` and `analysis_dev.md`.
+Failed-query samples are random (`random.Random(0)`) among queries whose top-1
+neighbor is a different instrument.
+
+**Test (53 instruments):** 69 / 4,096 wrong top-1 (P@1 0.983). Same story as the
+lr 1e-3 model: 60 of the 69 errors are among string_acoustic_012 / 071 / 080
+(23 + 21 + 9 + 3 + 2 + 2). Strings P@1 0.804; every other family ≥ 0.993.
+94% of wrong neighbors are the same family, 96% the same source. Wrong neighbor
+has the exact same pitch 62% of the time vs 30% for correct neighbors.
+Example: string_acoustic_071-047-025 → top-3 = string_acoustic_012-047-025,
+string_acoustic_080-048-025, string_acoustic_012-049-025 (all wrong, all within
+2 semitones and same velocity).
+
+**Dev (114 train-split instruments, 2,280 queries):** 72 wrong top-1 (P@1 0.968).
+The weak families on dev are organ (0.941), reed (0.931) and string (0.920).
+Confusions are again between near-identical models of the same family:
+string_acoustic_016 ↔ 073 (9 + 9), organ_electronic_075 ↔ 016 (6 + 5),
+reed_acoustic_005 ↔ 012 (6 + 5). 82% of wrong neighbors are same family, 86%
+same source; same pitch 36% (wrong) vs 17% (correct).
+Example: string_acoustic_073-027-025 → string_acoustic_016-027-025 (same pitch
+and velocity) then string_acoustic_016-027-075, the correct clip is only 3rd.
+
+**Interpretation to write up:** the model has basically solved "which family /
+which kind of instrument", and what's left is telling apart different
+recordings/models of the same acoustic instrument (several acoustic string
+"instruments" in NSynth are likely similar sampled cellos/violins/basses),
+especially at the same pitch. Pitch is a partial confounder: same-pitch notes of
+a sibling instrument are the main thing that beats a same-instrument note at a
+different pitch.
