@@ -152,7 +152,7 @@ def supcon(z, y, temperature):
     return (normalizer - positive_mean).mean()
 
 
-def balanced_batches(y, seed, n_steps, instruments=16, clips=8):
+def balanced_batches(y, seed, n_steps, instruments=16, clips=8, pitches=None):
     groups = defaultdict(list)
     for idx, label in enumerate(y.tolist()):
         groups[label].append(idx)
@@ -160,6 +160,23 @@ def balanced_batches(y, seed, n_steps, instruments=16, clips=8):
     classes = sorted(groups)
     if len(classes) < instruments or min(map(len, groups.values())) < clips:
         raise ValueError("Not enough instruments or distinct clips for balanced sampling")
+    if pitches is not None:
+        pitch_groups = defaultdict(lambda: defaultdict(list))
+        for label, indices in groups.items():
+            for idx in indices:
+                pitch_groups[label][pitches[idx]].append(idx)
+
+        def choose(label):
+            by_pitch = pitch_groups[label]
+            ordered = rng.sample(sorted(by_pitch), min(clips, len(by_pitch)))
+            selected = [rng.choice(by_pitch[p]) for p in ordered]
+            if len(selected) < clips:
+                seen = set(selected)
+                selected += rng.sample([i for i in groups[label] if i not in seen], clips - len(selected))
+            return selected
+
+        return [sum([choose(c) for c in rng.sample(classes, instruments)], [])
+                for _ in range(n_steps)]
     return [sum([rng.sample(groups[c], clips) for c in rng.sample(classes, instruments)], [])
             for _ in range(n_steps)]
 
@@ -189,12 +206,13 @@ def embeddings(model, x, stats):
 
 
 def train(run, temperature, epochs, smoke=False, seed=SEED, steps_per_epoch=None,
-          bounded_stats=False):
+          bounded_stats=False, objective="supcon", learning_rate=0.001, trial=None,
+          pitch_diverse=False):
     start = time.monotonic()
     torch.manual_seed(seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     amp = device == "cuda"
-    x, y, _ = read_split(run, "train", device)
+    x, y, rows = read_split(run, "train", device)
     if smoke:
         chosen = torch.tensor(balanced_batches(y, SEED, 1, 4, 8)[0], device=device)
         x, y = x[chosen], y[chosen]
@@ -207,30 +225,36 @@ def train(run, temperature, epochs, smoke=False, seed=SEED, steps_per_epoch=None
         stats = (x32.mean().item(), x32.std().item())
         del x32
     model = Encoder().to(device, memory_format=torch.channels_last)
-    opt = torch.optim.AdamW(model.parameters(), lr=0.001, weight_decay=0.0001)
+    classifier = nn.Linear(128, int(y.max()) + 1).to(device) if objective == "cross-entropy" else None
+    params = list(model.parameters()) + ([] if classifier is None else list(classifier.parameters()))
+    opt = torch.optim.AdamW(params, lr=learning_rate, weight_decay=0.0001)
     scaler = torch.amp.GradScaler(device, enabled=amp)
     steps = 40 if smoke else (steps_per_epoch or math.ceil(len(x) / 128))
     best = None
-    name = f"temp-{temperature:g}"
+    name = trial or f"temp-{temperature:g}"
     config = {"temperature": temperature, "epochs": epochs, "seed": seed, "steps_per_epoch": steps,
               "instruments_per_batch": 16, "clips_per_instrument": 8,
-              "learning_rate": 0.001, "weight_decay": 0.0001, "amp": amp,
+              "learning_rate": learning_rate, "weight_decay": 0.0001, "amp": amp,
               "torch": torch.__version__, "device": device, "stats": stats,
-              "bounded_stats": bounded_stats,
+              "bounded_stats": bounded_stats, "objective": objective, "pitch_diverse": pitch_diverse,
+              "classifier_logit_scale": 16 if classifier is not None else None,
               "manifest_sha256": sha(run / "splits.json")}
     logs = []
     if smoke:
         before = evaluate(embeddings(model, x, stats), y)["mAP"]
+    pitches = [row["pitch"] for row in rows] if pitch_diverse else None
     for ep in range(1, epochs + 1):
         model.train()
         batches = ([list(range(len(x)))] * steps if smoke
-                   else balanced_batches(y, seed + ep, steps))
+                   else balanced_batches(y, seed + ep, steps, pitches=pitches))
         for batch in batches:
             ix = torch.tensor(batch, device=device)
             opt.zero_grad(set_to_none=True)
             with torch.autocast(device_type=device, enabled=amp):
                 z = model(normalize(x[ix], stats))
-            loss = supcon(z, y[ix], temperature)
+                logits = classifier(z) if classifier is not None else None
+            loss = (supcon(z, y[ix], temperature) if logits is None
+                    else F.cross_entropy(16 * logits.float(), y[ix]))
             if not torch.isfinite(loss):
                 raise RuntimeError("Nonfinite training loss")
             scaler.scale(loss).backward()
@@ -259,12 +283,11 @@ def train(run, temperature, epochs, smoke=False, seed=SEED, steps_per_epoch=None
     write_json(run / f"{name}.json", {"config": config, "best": best, "epochs": logs})
 
 
-def freeze(run, temps):
+def freeze_named(run, trials):
     if (run / "metrics.json").exists():
         raise RuntimeError("Held-out scores already exist. Freeze only before evaluation.")
     candidates = []
-    for temp in temps:
-        name = f"temp-{temp:g}"
+    for name in trials:
         result = json.loads((run / f"{name}.json").read_text())
         result["weights"] = f"{name}.pt"
         result["weights_sha256"] = sha(run / result["weights"])
@@ -276,8 +299,12 @@ def freeze(run, temps):
     result = {"selection": "highest query-averaged dev mAP, first on exact ties",
               "chosen": chosen, "candidates": candidates}
     write_json(run / "selection.json", result)
-    print({"chosen": chosen["config"]["temperature"], "epoch": chosen["best"]["epoch"],
+    print({"chosen": chosen["weights"], "epoch": chosen["best"]["epoch"],
            "dev_mAP": chosen["best"]["mAP"]}, flush=True)
+
+
+def freeze(run, temps):
+    freeze_named(run, [f"temp-{temp:g}" for temp in temps])
 
 
 def reused_audio_words(audio_words, rows):
@@ -364,8 +391,14 @@ def main():
     fit.add_argument("--seed", type=int, default=SEED)
     fit.add_argument("--steps-per-epoch", type=int)
     fit.add_argument("--bounded-stats", action="store_true")
+    fit.add_argument("--objective", choices=("supcon", "cross-entropy"), default="supcon")
+    fit.add_argument("--learning-rate", type=float, default=0.001)
+    fit.add_argument("--trial")
+    fit.add_argument("--pitch-diverse", action="store_true")
     select = sub.add_parser("freeze")
     select.add_argument("temperatures", type=float, nargs="+")
+    named = sub.add_parser("freeze-trials")
+    named.add_argument("trials", nargs="+")
     ev = sub.add_parser("score")
     ev.add_argument("--audio-words", type=Path)
     args = parser.parse_args()
@@ -382,10 +415,18 @@ def main():
     elif args.command == "train":
         if args.epochs <= 0 or (args.steps_per_epoch is not None and args.steps_per_epoch <= 0):
             parser.error("epochs and steps per epoch must be positive")
+        if args.learning_rate <= 0 or args.temperature <= 0:
+            parser.error("learning rate and temperature must be positive")
+        if args.trial and not args.trial.replace("-", "").replace(".", "").isalnum():
+            parser.error("trial must be a simple name")
         train(args.run, args.temperature, args.epochs, seed=args.seed,
-              steps_per_epoch=args.steps_per_epoch, bounded_stats=args.bounded_stats)
+              steps_per_epoch=args.steps_per_epoch, bounded_stats=args.bounded_stats,
+              learning_rate=args.learning_rate, objective=args.objective, trial=args.trial,
+              pitch_diverse=args.pitch_diverse)
     elif args.command == "freeze":
         freeze(args.run, args.temperatures)
+    elif args.command == "freeze-trials":
+        freeze_named(args.run, args.trials)
     elif args.command == "score":
         score(args.data, args.run, args.audio_words)
 
