@@ -492,3 +492,22 @@ choice, it wasn't used to select anything.
 - Logits are close to the pooled layer because they're just a linear map of it.
 - (Pooled mAP here is 0.8235 vs 0.8233 in `metrics.json`: this script runs in
   fp32, training-time eval used bf16 autocast.)
+
+### Model capacity: 2× wider CNN (21:04–21:29, `clf_full_cap100_lr3e-4_w2`)
+
+Channels 64/128/256/512 (512-d fingerprint), 5.12M params vs 1.39M (both counts
+include the 839-way head). Otherwise identical to `clf_full_cap100_lr3e-4`
+(≤100 clips/instrument, lr 3e-4, same dev clips).
+
+| Run | params | best epoch | dev mAP | test mAP | P@1 | min |
+|---|---|---|---|---|---|---|
+| clf_full_cap100_lr3e-4 (width 1) | 1.39M | 25 | 0.786 | 0.795 | 0.983 | 10.5 |
+| clf_full_cap100_lr3e-4_w2 (width 2) | 5.12M | 30 | 0.794 | 0.796 | 0.985 | 26.0 |
+
+- +0.008 dev mAP for 2.5× the training time, about the same size as the
+  init-seed spread measured above (0.814 vs 0.809 = 0.005). Not a clear win.
+- Dev was still creeping up at epoch 30 for width 2, so a longer run might add a
+  little more.
+- **Decision rule, set before any further runs:** a new configuration replaces
+  the chosen model (`clf_full_all_lr3e-4`, dev 0.814) only if it beats it on dev
+  by more than 0.01, i.e. clearly outside the observed seed noise.

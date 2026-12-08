@@ -72,6 +72,9 @@ uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full
 uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full_all_lr3e-4_seed1 --train-cache data/cache/train_all --dev-cache runs/cache/train_cap100 --epochs 30 --lr 3e-4 --seed 1   # different split AND init
 uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full_all_lr3e-4_init1 --train-cache data/cache/train_all --dev-cache runs/cache/train_cap100 --epochs 30 --lr 3e-4 --seed 1 --split-seed 1337   # init only
 
+# 5b2. Capacity check: 2x wider CNN on the capped data
+uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full_cap100_lr3e-4_w2 --epochs 30 --lr 3e-4 --width 2
+
 # 5c. Ablation: number of training instruments (25 / 100 / 300; 839 is clf_full_cap100_lr3e-4)
 for k in 25 100 300; do
   uv run python -m music_embeddings.classifier --protocol full --run runs/clf_ninst${k}_cap100_lr3e-4 --epochs 30 --lr 3e-4 --max-train-instruments $k
