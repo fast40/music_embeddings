@@ -511,3 +511,11 @@ include the 839-way head). Otherwise identical to `clf_full_cap100_lr3e-4`
 - **Decision rule, set before any further runs:** a new configuration replaces
   the chosen model (`clf_full_all_lr3e-4`, dev 0.814) only if it beats it on dev
   by more than 0.01, i.e. clearly outside the observed seed noise.
+
+### Running (21:31 →): wide model on all clips, `clf_full_all_lr3e-4_w2`
+
+Width 2 + all 255,623 training clips, lr 3e-4, same dev clips. ~80 min expected.
+Replaces the chosen model only if dev mAP > 0.824 (decision rule above).
+
+README check (21:30): all 28 `uv run python ...` commands in the README parse
+against their scripts' argument parsers (no typos in flags or paths).
