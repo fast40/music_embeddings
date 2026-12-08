@@ -59,14 +59,15 @@ def make_splits(args):
     dev_mels, dev_index = load_cache(args.dev_cache or args.train_cache)
     test_mels, test_index = load_cache(args.test_cache)
     instruments = sorted({r["instrument"] for r in train_index})
-    rng = random.Random(args.seed)
+    split_seed = args.seed if args.split_seed is None else args.split_seed
+    rng = random.Random(split_seed)
     dev = sorted(rng.sample(instruments, round(args.dev_frac * len(instruments))))
     train = [i for i in instruments if i not in set(dev)]
     test = sorted({r["instrument"] for r in test_index})
     assert not set(train) & set(test) and not set(dev) & set(test)
     return {
         "train": (train_mels, train_index, rows_for(train_index, train)),
-        "dev": (dev_mels, dev_index, rows_for(dev_index, dev, cap=args.dev_cap, seed=args.seed)),
+        "dev": (dev_mels, dev_index, rows_for(dev_index, dev, cap=args.dev_cap, seed=split_seed)),
         "test": (test_mels, test_index, rows_for(test_index, test)),
     }
 
@@ -151,7 +152,8 @@ def main():
     p.add_argument("--wd", type=float, default=1e-4)
     p.add_argument("--dropout", type=float, default=0.2)
     p.add_argument("--pitch-shift", type=int, default=0, help="max mel-bin shift (0 = off)")
-    p.add_argument("--seed", type=int, default=1337)
+    p.add_argument("--seed", type=int, default=1337, help="init/shuffle seed (also the split seed unless --split-seed)")
+    p.add_argument("--split-seed", type=int, default=None, help="seed for the full-protocol dev holdout")
     args = p.parse_args()
 
     torch.manual_seed(args.seed)
