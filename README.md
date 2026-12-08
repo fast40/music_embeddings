@@ -1,4 +1,10 @@
-# music_embeddings
+# Music embeddings for instrument retrieval
+
+**Contributors:** Kasra Farsoudi and Eli Fast
+
+Given an isolated note, rank other notes from the same instrument, including
+instruments that were not used to fit the model. We compare a supervised
+contrastive CNN against MFCC nearest neighbors and audio-word embeddings.
 
 ## Data
 
@@ -17,24 +23,16 @@ ls data/nsynth-test/                        # examples.json + audio/
 | valid | 1.1 GB   | 1.5 GB   |
 | train | 24 GB    | 37 GB    |
 
-Re-running skips archives and unpacked splits. `--no-extract` leaves tarballs
-packed. Checksums are optional: add `scripts/nsynth.sha256` with one
+Re-running skips completed archives and unpacked splits, and resumes partial
+downloads. Pass `--dest /path/to/data` to keep the dataset on another drive and
+set `TEST` and `TRAIN` below to match. `--no-extract` leaves tarballs packed.
+Checksums are optional: add `scripts/nsynth.sha256` with one
 `<sha256>  <filename>` per line.
 
-## Dev
+## Set up the tested environment
 
-```bash
-uv sync
-uv run python -c "import music_embeddings"
-```
-
-## Reproduce the final retrieval experiments
-
-Run from the repository root at the delivered local `main` revision. Record
-`git rev-parse HEAD` with the run. Keep data, the environment, and run outputs
-on a drive with room for the archives and feature caches. The primary result
-uses the official NSynth **test archive** only, but its train/dev/held-out
-partitions are our own instrument-disjoint split within that archive.
+Run from the repository root on Linux with Python 3.13, Bash, and an NVIDIA
+driver compatible with CUDA 12.8. Record `git rev-parse HEAD` with each run.
 
 The results were generated on an RTX 3090 with Python 3.13.11, PyTorch
 2.8.0+cu128, torchaudio 2.8.0+cu128, NumPy 2.3.3, SoundFile 0.14.0, and
@@ -48,6 +46,7 @@ source .venv/final/bin/activate
 python -m pip install --index-url https://download.pytorch.org/whl/cu128 torch==2.8.0 torchaudio==2.8.0
 python -m pip install numpy==2.3.3 soundfile==0.14.0 tqdm==4.67.1 matplotlib==3.11.1 pytest==9.2.0
 export PYTHONPATH="$PWD/src"
+python -c 'import torch; assert torch.cuda.is_available(); print(torch.__version__, torch.version.cuda)'
 python -m pytest -q
 ```
 
@@ -56,7 +55,11 @@ On a host where the matching Torch is already installed, make the venv with
 `--no-deps` to keep the system Torch. The training script uses AMP on CUDA;
 small numerical differences are possible across GPUs and software versions.
 
+## Reproduce the final retrieval experiments
+
 ### Primary split: 22 train / 5 dev / 26 held out
+
+This instrument-disjoint split is defined within the official test archive.
 
 ```bash
 ./scripts/download_nsynth.sh --split test
@@ -72,7 +75,7 @@ python -m music_embeddings.stage1 --data "$TEST" --run "$RUN" train --temperatur
 python -m music_embeddings.stage1 --data "$TEST" --run "$RUN" freeze 0.1 0.2
 python -m music_embeddings.stage1 --data "$TEST" --run "$RUN" prepare test
 
-# Reuse the trusted mid-point files in "$WORDS" if available. To regenerate:
+# On a fresh clone, regenerate the audio-word artifacts:
 OMP_NUM_THREADS=4 python -m music_embeddings.audio_corpus --data-dir "$TEST" --workdir "$WORDS" --k 512 --iters 25 --seed 0
 python scripts/run_engine.py --workdir "$WORDS"
 
@@ -101,14 +104,7 @@ instruments with at least 10 train clips, with seeded caps of 24 clips per
 training instrument and 20 per dev instrument.
 
 ```bash
-# Use an unsynced storage location if experiment directories are shared.
-mkdir -p data
-curl -fL --retry 3 -C - -o data/nsynth-train.jsonwav.tar.gz.part \
-  https://storage.googleapis.com/download.magenta.tensorflow.org/datasets/nsynth/nsynth-train.jsonwav.tar.gz
-gzip -t data/nsynth-train.jsonwav.tar.gz.part
-mv data/nsynth-train.jsonwav.tar.gz.part data/nsynth-train.jsonwav.tar.gz
-tar -xzf data/nsynth-train.jsonwav.tar.gz -C data
-
+./scripts/download_nsynth.sh --split train
 TRAIN="$PWD/data/nsynth-train"
 SCALE="$PWD/runs/stage2"
 python -m music_embeddings.stage1 --data "$TEST" --run "$SCALE" scale-split --nsynth-train "$TRAIN" --train-cap 24 --dev-cap 20
