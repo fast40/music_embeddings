@@ -27,18 +27,20 @@
 
 \begin{abstract}
 Given a recording of one note, we want to find other notes from the same
-instrument, even when that instrument never appeared in training. We used
-NSynth to compare a convolutional network trained for retrieval with two
-baselines: pooled mel-frequency cepstral coefficients and pooled audio-word
-embeddings. We chose the network checkpoint on five separate development
-instruments. On 1,921 notes from 26 held-out instruments, the network scored
-0.656 mean average precision. The two baselines scored 0.346 and 0.198 under the
-same ranking protocol. The network returned the right instrument first for
-96.6\% of queries. Most of its first-result errors came from one pair of
-acoustic strings, including cases where the wrong instrument played the same
-pitch as the query. On the full official test archive, longer contrastive
-training reached 0.859 mean average precision; a matched classifier reached
-0.783 despite slightly better first matches.
+instrument, even when that instrument never appeared in training. We trained a
+convolutional network on NSynth with supervised contrastive learning, which
+pulls notes from the same instrument together, and chose checkpoints on
+separate development instruments. Trained on 839 instruments from the official
+train archive and tested on all 53 unseen instruments in the official test
+archive (4,096 notes), it scored 0.859 mean average precision. A cross-entropy
+classifier with the same encoder and training budget scored 0.783, and pooled
+mel-frequency cepstral coefficients (MFCCs) scored 0.227. In a smaller matched
+comparison with our mid-point baselines, trained on 22 instruments and tested
+on 26, the network scored 0.656 against 0.346 for MFCCs and 0.198 for pooled
+audio-word embeddings, and returned the right instrument first for 96.6\% of
+queries. Most of its first-result errors came from one pair of acoustic
+strings, including cases where the wrong instrument played the same pitch as
+the query.
 \end{abstract}
 
 \section{Introduction}
