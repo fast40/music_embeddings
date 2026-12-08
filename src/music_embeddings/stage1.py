@@ -56,6 +56,47 @@ def make_splits(data, run):
     print(manifest["clips"], flush=True)
 
 
+def scale_splits(data, nsynth_train, run, train_cap, dev_cap):
+    """Reserve official test for this fit; assign dev from official train by ID."""
+    by_split = {}
+    for name, src in (("fit", nsynth_train), ("test", data)):
+        groups = defaultdict(list)
+        for note, meta in sorted(json.loads((src / "examples.json").read_text()).items()):
+            groups[meta["instrument_str"]].append({
+                "note": note, "instrument": meta["instrument_str"],
+                "family": meta["instrument_family_str"], "pitch": meta["pitch"],
+            })
+        by_split[name] = groups
+    fit = {i: rows for i, rows in by_split["fit"].items() if len(rows) >= 10}
+    test = by_split["test"]
+    if len(test) != 53 or sum(map(len, test.values())) != 4096 or fit.keys() & test.keys():
+        raise ValueError("Expected 53 test instruments disjoint from the official train split")
+    rng = random.Random(SEED)
+    dev = set(rng.sample(sorted(fit), round(0.12 * len(fit))))
+    instruments = {"train": sorted(fit.keys() - dev), "dev": sorted(dev), "test": sorted(test)}
+    splits = {}
+    for split, inst in instruments.items():
+        groups = test if split == "test" else fit
+        source = data if split == "test" else nsynth_train
+        cap = {"train": train_cap, "dev": dev_cap}.get(split)
+        rows = []
+        for key in inst:
+            selected = groups[key]
+            if cap is not None and len(selected) > cap:
+                selected = sorted(rng.sample(selected, cap), key=lambda r: r["note"])
+            rows.extend(selected)
+        for row in rows:
+            if not (source / "audio" / f"{row['note']}.wav").is_file():
+                raise FileNotFoundError(row["note"])
+        splits[split] = rows
+    manifest = {"source": "nsynth-train and nsynth-test", "seed": SEED,
+                "cap": {"train": train_cap, "dev": dev_cap}, "filter": {"fit_min_clips": 10},
+                "instruments": instruments, "records": splits,
+                "clips": {s: len(rows) for s, rows in splits.items()}}
+    write_json(run / "splits.json", manifest)
+    print(manifest["clips"], {k: len(v) for k, v in instruments.items()}, flush=True)
+
+
 def precompute(data, run, splits):
     manifest = json.loads((run / "splits.json").read_text())
     digest = sha(run / "splits.json")
@@ -291,6 +332,10 @@ def main():
     parser.add_argument("--run", type=Path, required=True)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("split")
+    scale = sub.add_parser("scale-split")
+    scale.add_argument("--nsynth-train", type=Path, required=True)
+    scale.add_argument("--train-cap", type=int, default=24)
+    scale.add_argument("--dev-cap", type=int, default=20)
     sub.add_parser("smoke")
     prep = sub.add_parser("prepare")
     prep.add_argument("splits", nargs="+", choices=("train", "dev", "test"))
@@ -306,6 +351,8 @@ def main():
     torch.set_num_threads(4)
     if args.command == "split":
         make_splits(args.data, args.run)
+    elif args.command == "scale-split":
+        scale_splits(args.data, args.nsynth_train, args.run, args.train_cap, args.dev_cap)
     elif args.command == "prepare":
         precompute(args.data, args.run, args.splits)
     elif args.command == "smoke":
