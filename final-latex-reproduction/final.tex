@@ -57,7 +57,8 @@ other clips in the gallery. The model does not predict an instrument name.
 Instead, it gives each clip a vector so that we can rank a gallery containing
 instruments that were not in the training set. This is an open-set retrieval
 problem: the task is matching recordings from new identities rather than
-choosing from a fixed set of training labels.
+choosing from a fixed set of training labels, the same setup as face
+recognition with learned embeddings \citep{schroff2015facenet}.
 
 At the mid-point, a simple acoustic baseline gave good first matches, but its
 scores dropped further down the ranked list. Our final model uses supervised
@@ -76,6 +77,9 @@ A second encoder predicts several instrument embeddings from a mixture.
 We work with isolated notes, so one encoder handles both the query and the
 gallery. Instead of taking the hidden layer of a classifier, we train the
 embedding by comparing notes directly.
+\href{https://doi.org/10.1109/TASLP.2016.2632307}{Han et al.}~\citeyearpar{han2017instrument}
+also train a CNN on mel spectrograms to recognize instruments, but only
+predict labels from a fixed set, so they cannot rank instruments outside it.
 
 The closest training and retrieval setup is the preprint by
 \href{https://arxiv.org/abs/2509.13285}{Le Vaillant and Molle}~\citeyearpar{levaillant2025timbre}.
@@ -88,6 +92,10 @@ They also find that the instrument-ID classifier embedding beats their
 contrastive variants on single-source queries. We compare a classifier and
 SupCon on the same note pool to see whether that ordering holds for clip
 retrieval.
+\href{https://doi.org/10.1007/978-3-030-58595-2_41}{Musgrave et al.}~\citeyearpar{musgrave2020reality}
+found that many reported metric learning gains shrank to marginal ones under
+matched training and evaluation, so we hold the encoder, data, and update
+budget fixed when comparing the two objectives.
 
 Our loss comes from
 \href{https://proceedings.neurips.cc/paper_files/paper/2020/hash/d89a66c7c80a29b1bdbab0f2a1a94af8-Abstract.html}{Khosla et al.}~\citeyearpar{khosla2020supervised},
