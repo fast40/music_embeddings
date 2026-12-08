@@ -233,6 +233,15 @@ use AdamW with learning rate $0.001$ and weight decay $0.0001$, training at
 most 30 epochs per setting in the primary experiment. An epoch is 14 batches
 sampled independently; an individual recording need not appear every epoch.
 
+\paragraph{Why this should fix the mid-point weaknesses.}
+Neither mid-point baseline was
+ever told which notes come from the same instrument. MFCC has no training,
+and skip-gram only predicts tokens inside one clip. So both could find one
+close-sounding neighbor but had no reason to rank the other notes of that
+instrument, at other pitches, near the top. SupCon uses the instrument IDs
+to pull those notes together, and the CNN's grid keeps the timing that
+clip-level averaging threw away.
+
 \section{Experiments}
 \paragraph{Development and model selection.}
 As a sanity check, we trained on a fixed set of eight notes from each of four
@@ -476,6 +485,16 @@ The longer SupCon model put it first in 87.8\% of queries, compared with
 at rank one changed when we removed the extra references. That matters in
 practice: matching one representative note is different from finding a match
 among many notes from the same instrument.
+
+\paragraph{Compared with what we expected.}
+Le Vaillant and Molle found the classifier embedding beat their contrastive
+variants on single-source queries, so we expected cross-entropy to be at least
+as good as SupCon. It was only at rank one on the full gallery (0.983 vs
+0.981 P@1). On the full ranking SupCon was clearly better (0.859 vs 0.783
+mAP), and in the one-reference test, the setup closest to theirs, SupCon
+also led at rank one (87.8\% vs 82.7\%). We also did not expect MFCC to stay
+this strong at rank one: 0.902 P@1 on the 26 held-out instruments with no
+fitting at all. The learned models mostly win further down the list.
 
 \section{Conclusion}
 A CNN trained to compare notes can retrieve other recordings of instruments
