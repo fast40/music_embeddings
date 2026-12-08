@@ -537,3 +537,17 @@ against their scripts' argument parsers (no typos in flags or paths).
 Also at 22:09 someone ran `git checkout main` + `git pull` in the main repo folder
 (not this pipeline; no commits to main). From 22:32 on, `classifier` commits are
 made from a separate worktree, `~/github/music_embeddings_classifier`.
+
+### Decision (23:15): classifier results are not in the submitted report
+
+Eli and the report review decided not to add this pipeline to the final report:
+the report already has a matched cross-entropy comparison (Kasra's, same encoder
+and budget as SupCon: 0.783 vs 0.859), the page budget was full (6 body pages),
+and adding it would have needed the code link to cover this branch. Everything
+here stays on branch `classifier` for reference. Points that would be worth
+using in any later write-up: the stronger independently tuned classifier (0.823
+test mAP, still below SupCon's 0.859) and the training-instrument-count curve
+(`results/figures/scaling.png`), which the report does not cover.
+
+No further training runs are planned: nothing finishing after the 23:59
+deadline can be used.
