@@ -82,6 +82,24 @@ def main():
                      for i in top[q].tolist()]
             out.append(f"| {meta[q]['note']} | " + " | ".join(cells) + " |")
 
+        # 5. pitch robustness: rank only candidates at a DIFFERENT pitch from the query
+        pitch = torch.tensor([m["pitch"] for m in meta])
+        inst = {n: i for i, n in enumerate(sorted({m["instrument"] for m in meta}))}
+        lab = torch.tensor([inst[m["instrument"]] for m in meta])
+        aps, p1s = [], []
+        for q in range(len(meta)):
+            keep = pitch != pitch[q]
+            s_q, rel = sims[q][keep], (lab[keep] == lab[q]).float()
+            if rel.sum() == 0:
+                continue
+            rel = rel[s_q.argsort(descending=True)]
+            prec = rel.cumsum(0) / torch.arange(1, len(rel) + 1)
+            aps.append(((prec * rel).sum() / rel.sum()).item())
+            p1s.append(rel[0].item())
+        out += ["", "## Pitch robustness (gallery = only clips at a different pitch than the query)", "",
+                f"- queries with a different-pitch positive: {len(aps)}",
+                f"- mAP {mean(aps):.3f}, P@1 {mean(p1s):.3f}"]
+
         text = "\n".join(out) + "\n"
         print(text)
         Path(str(path) + ".analysis.md").write_text(text)

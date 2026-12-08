@@ -41,12 +41,11 @@
 | bass_electronic_018 | reed_acoustic_023 | 1 |
 | guitar_acoustic_030 | bass_synthetic_134 | 1 |
 
-## 10 randomly sampled failed queries (seed 0)
+## 8 randomly sampled failed queries (seed 0)
 
 | query note | top-1 | top-2 | top-3 |
 |---|---|---|---|
 | bass_electronic_027-061-127 | bass_electronic_025-061-127 ✗ | bass_electronic_027-062-075 ✓ | bass_electronic_027-048-075 ✓ |
-| string_acoustic_012-035-127 | string_acoustic_071-035-100 ✗ | string_acoustic_071-035-050 ✗ | string_acoustic_071-041-025 ✗ |
 | string_acoustic_012-055-050 | string_acoustic_071-055-050 ✗ | string_acoustic_012-054-050 ✓ | string_acoustic_071-054-075 ✗ |
 | string_acoustic_071-044-050 | string_acoustic_012-044-025 ✗ | string_acoustic_071-044-075 ✓ | string_acoustic_071-041-100 ✓ |
 | string_acoustic_071-044-127 | string_acoustic_080-044-127 ✗ | string_acoustic_012-044-025 ✗ | string_acoustic_080-035-127 ✗ |
@@ -54,4 +53,8 @@
 | string_acoustic_071-047-025 | string_acoustic_012-047-025 ✗ | string_acoustic_080-048-025 ✗ | string_acoustic_012-049-025 ✗ |
 | string_acoustic_080-024-100 | string_acoustic_071-025-100 ✗ | string_acoustic_080-025-100 ✓ | string_acoustic_012-026-025 ✗ |
 | string_acoustic_080-037-127 | string_acoustic_012-042-025 ✗ | string_acoustic_080-025-100 ✓ | string_acoustic_080-041-127 ✓ |
-| string_acoustic_080-048-025 | string_acoustic_071-047-025 ✗ | string_acoustic_012-047-025 ✗ | string_acoustic_080-047-100 ✓ |
+
+## Pitch robustness (gallery = only clips at a different pitch than the query)
+
+- queries with a different-pitch positive: 4096
+- mAP 0.795, P@1 0.986

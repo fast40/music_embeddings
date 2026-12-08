@@ -294,3 +294,67 @@ away. The CNN's main remaining error is mostly a property of the labels/data
 (two near-identical sampled instruments), not something any timbre model
 should be expected to separate. Same conclusion the mid-point reached from its
 Figure 1, now with a number attached.
+
+### Chosen settings on ALL train clips (19:18–19:50, `clf_full_all_lr3e-4`)
+
+Same 839 train / 114 dev instruments as the capped runs, but **255,623 training
+clips** (no per-instrument cap). Dev = the **identical 2,280 clips** used by the
+capped runs, so dev mAP is directly comparable. lr 3e-4, 30 epochs, seed 1337.
+~64 s/epoch, **32.1 min total**. Final train accuracy 0.966.
+
+| Run | train clips | best epoch | **dev mAP** |
+|---|---|---|---|
+| clf_full_cap100_lr3e-4 | 81,538 | 25 | 0.786 |
+| **clf_full_all_lr3e-4** | 255,623 | 26 | **0.814** ← new best |
+
+Dev mAP climbs from 0.786 to 0.814 with ~3× the clips per instrument (same
+instruments). Dev plateaus at 0.81 from epoch ~22 on.
+
+**Held-out, all 53 test instruments (best-dev checkpoint):**
+
+| Method | mAP | P@1 | P@5 | P@10 | R@10 |
+|---|---|---|---|---|---|
+| **Classifier CNN, all clips** | **0.823** | **0.989** | **0.984** | **0.978** | **0.126** |
+| Classifier CNN, ≤100 clips/instrument | 0.795 | 0.983 | 0.979 | 0.970 | 0.125 |
+| MFCC mean+std kNN | 0.227 | 0.876 | 0.704 | 0.587 | 0.077 |
+
+Error analysis (`results/clf_full_all_lr3e-4/analysis_test.md`): 46 / 4,096 wrong
+top-1. 42 of 46 are string_acoustic_012 ↔ 071 (20 + 18) and 071 ↔ 080 (2 + 2);
+the other 4 are bass_electronic_025 ↔ 027 (1 + 1) and two singles. Strings P@1
+0.863 (up from 0.804 with capped data); every other family ≥ 0.998. 96% of wrong
+neighbors same family, 98% same source; wrong neighbors have the exact same
+pitch 72% of the time (mean |Δpitch| 0.7 semitones) vs 30% for correct ones.
+
+Dev analysis (`analysis_dev.md`): P@1 0.973 (61 wrong of 2,280). Weakest dev
+families organ 0.939, string 0.933, reed 0.944. Confusions: string_acoustic_073
+↔ 016 (9 + 5), organ_electronic 016/006/075 cluster (5 + 5 + 4 + 4),
+reed_acoustic_005 ↔ 012 (4 + 4). Same pattern as test: sibling models of the
+same acoustic/electronic instrument, usually at the same pitch.
+
+### Pitch-robustness check (all methods)
+
+`scripts/analysis.py` section 5: for each query, remove every candidate at the
+**same pitch as the query** (this also removes same-instrument same-pitch clips
+at other velocities), then rank the rest. If a method mostly finds positives by
+matching pitch, this should hurt it.
+
+| Method (protocol) | mAP normal → diff-pitch only | P@1 normal → diff-pitch only |
+|---|---|---|
+| Classifier CNN, all clips (53) | 0.823 → 0.823 | 0.989 → 0.991 |
+| Classifier CNN, cap100 (53) | 0.795 → 0.795 | 0.983 → 0.986 |
+| MFCC (53) | 0.227 → 0.225 | 0.876 → 0.885 |
+| Classifier CNN, mid-point split (26) | 0.652 → 0.650 | 0.969 → 0.977 |
+| MFCC (26) | 0.346 → 0.345 | 0.902 → 0.914 |
+| Audio-word skip-gram (26) | 0.200 → 0.197 | **0.550 → 0.465** |
+
+- The CNN doesn't need same-pitch matches: removing them leaves mAP unchanged and
+  P@1 slightly *higher*, because the same-pitch sibling instruments that cause
+  most of its errors are gone.
+- The audio-word method loses 8.5 points of P@1. Its correct top-1 hits leaned
+  on same-pitch clips. Makes sense: a 16×16 patch token encodes *where* energy is
+  on the mel axis, so harmonics at a given pitch map to the same tokens.
+- MFCC's P@1 also rises a bit, same reason as the CNN.
+
+### Running: seed check of the all-clips run (19:51 →)
+
+`clf_full_all_lr3e-4_seed1`: identical to `clf_full_all_lr3e-4` but seed 1.

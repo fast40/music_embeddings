@@ -53,3 +53,8 @@
 | reed_acoustic_011-071-025 | vocal_acoustic_000-070-075 ✗ | reed_acoustic_011-072-127 ✓ | brass_acoustic_006-071-025 ✗ |
 | string_acoustic_012-042-025 | string_acoustic_071-041-025 ✗ | string_acoustic_012-042-050 ✓ | string_acoustic_071-041-100 ✗ |
 | string_acoustic_080-033-127 | string_acoustic_071-028-127 ✗ | keyboard_acoustic_004-041-127 ✗ | keyboard_acoustic_004-033-127 ✗ |
+
+## Pitch robustness (gallery = only clips at a different pitch than the query)
+
+- queries with a different-pitch positive: 4096
+- mAP 0.225, P@1 0.885

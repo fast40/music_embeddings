@@ -53,3 +53,8 @@
 | keyboard_electronic_078-082-100 | guitar_electronic_028-082-050 ✗ | keyboard_electronic_078-081-127 ✓ | guitar_electronic_028-082-100 ✗ |
 | organ_electronic_028-050-127 | keyboard_electronic_001-041-075 ✗ | keyboard_electronic_001-037-075 ✗ | keyboard_electronic_001-047-075 ✗ |
 | organ_electronic_028-090-025 | guitar_acoustic_010-090-075 ✗ | guitar_acoustic_010-090-025 ✗ | guitar_electronic_028-090-025 ✗ |
+
+## Pitch robustness (gallery = only clips at a different pitch than the query)
+
+- queries with a different-pitch positive: 1921
+- mAP 0.345, P@1 0.914
