@@ -5,6 +5,8 @@ description = "Music embedding experiments on NSynth"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
     "torch>=2.15.0",
 ]
 
