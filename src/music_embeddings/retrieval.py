@@ -36,10 +36,23 @@ def mfcc_embeddings(records, data_dir):
     return emb / emb.norm(dim=-1, keepdim=True).clamp_min(1e-8)
 
 
-def evaluate(emb, labels, k_values=(1, 5, 10)):
+def rank_neighbors(emb):
+    """Return the cosine ranking without the query itself (unit-norm input)."""
+    if emb.ndim != 2 or not torch.isfinite(emb).all():
+        raise ValueError("expected a finite embedding matrix")
+    emb = emb.float()
     sims = emb @ emb.T
+    if not torch.isfinite(sims).all():
+        raise ValueError("nonfinite similarities")
     sims.fill_diagonal_(float("-inf"))
-    order = sims.argsort(dim=1, descending=True)
+    return sims.argsort(dim=1, descending=True, stable=True)[:, :max(0, len(emb) - 1)]
+
+
+def evaluate(emb, labels, k_values=(1, 5, 10)):
+    order = rank_neighbors(emb)
+    labels = torch.as_tensor(labels, device=emb.device)
+    if labels.shape != (len(emb),):
+        raise ValueError("expected one label per embedding")
     ranked_labels = labels[order]
     relevance = ranked_labels == labels[:, None]
     positives = relevance.sum(1)
@@ -47,12 +60,12 @@ def evaluate(emb, labels, k_values=(1, 5, 10)):
     relevance = relevance[valid].float()
     positives = positives[valid]
     hits = relevance.cumsum(1)
-    precision = hits / torch.arange(1, relevance.shape[1] + 1)
+    precision = hits / torch.arange(1, relevance.shape[1] + 1, device=emb.device)
     ap = (precision * relevance).sum(1) / positives
     metrics = {"mAP": ap.mean().item(), "queries": int(valid.sum())}
     for k in k_values:
         topk = relevance[:, :k]
-        metrics[f"P@{k}"] = topk.sum(1).div(k).mean().item()
+        metrics[f"P@{k}"] = topk.sum(1).div(min(k, order.shape[1])).mean().item()
     metrics["R@10"] = relevance[:, :10].sum(1).div(positives).mean().item()
     return metrics
 
