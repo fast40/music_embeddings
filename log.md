@@ -3,6 +3,45 @@
 Running record of everything needed to write the final report. Newest entries at
 the bottom of each section. Times are PST, 2026-12-07.
 
+## Headline results (summary; details and provenance below)
+
+**Full protocol: all 53 NSynth test instruments, 4,096 queries, fixed evaluator.**
+Classifier CNN trained on 839 NSynth *train* instruments; settings picked on 114
+held-out train instruments (dev).
+
+| Method | mAP | P@1 | P@5 | P@10 | R@10 |
+|---|---|---|---|---|---|
+| **Classifier CNN, all clips, chosen by dev** | **0.823** | **0.989** | **0.984** | **0.978** | **0.126** |
+| ↳ same, other init seed (same split) | 0.827 | 0.985 | 0.983 | 0.977 | 0.126 |
+| ↳ same, other split + init seed | 0.803 | 0.989 | 0.985 | 0.980 | 0.127 |
+| Classifier CNN, ≤100 clips per instrument | 0.795 | 0.983 | 0.979 | 0.970 | 0.125 |
+| MFCC mean+std kNN | 0.227 | 0.876 | 0.704 | 0.587 | 0.077 |
+| *random ranking / perfect ranking* | *≈0.021* | | | | *ceiling 0.131* |
+
+**Mid-point protocol: 26 eval instruments of the test split, 1,921 queries.**
+Classifier trained on 22 instruments, dev 5.
+
+| Method | mAP | P@1 | P@5 | P@10 | R@10 |
+|---|---|---|---|---|---|
+| **Classifier CNN** (3 init seeds: 0.652 / 0.660 / 0.649) | **0.652** | **0.969** | **0.952** | **0.932** | **0.124** |
+| MFCC mean+std kNN | 0.346 | 0.902 | 0.772 | 0.670 | 0.092 |
+| Audio-word skip-gram | 0.200 | 0.550 | 0.391 | 0.325 | 0.044 |
+| *random / perfect* | *≈0.043* | | | | *ceiling 0.138* |
+
+**Key findings for the discussion:**
+1. The classifier CNN beats MFCC on both protocols, by far more in mAP than P@1
+   (MFCC usually gets the single nearest clip right but ranks the rest badly).
+2. More training *instruments* helps a lot (22 → 839), and more clips per
+   instrument helps a bit more (dev 0.786 → 0.814; test 0.795 → 0.823).
+3. Pitch-shift augmentation (±2 mel bins) hurt dev mAP on both protocols. Dropped.
+4. Remaining CNN errors are almost all string_acoustic_012 ↔ 071 (↔ 080). At the
+   same pitch, 012 and 071 differ by 1.15 dB/cell on average, less than the same
+   instrument one semitone away (6–7 dB). Mostly near-duplicate instruments.
+5. The CNN doesn't rely on same-pitch matches (removing same-pitch candidates
+   leaves mAP unchanged). The audio-word method does (P@1 0.550 → 0.465).
+6. CNN mistakes stay within the family (94–98% same family/source); MFCC mistakes
+   cross families about half the time.
+
 ## Setup
 
 - Machine: RTX 3090 Ti 24 GB, 24 CPU cores, 31 GB RAM. torch 2.15.0+cu132,
@@ -384,3 +423,22 @@ unaffected (that split has no randomness).
 
 Running now (20:24 →): `clf_full_all_lr3e-4_init1` = split seed 1337 (same dev
 clips as the chosen run), init seed 1. A pure init-seed repeat.
+
+### Pure init-seed repeat (20:24–20:55, `clf_full_all_lr3e-4_init1`)
+
+Same split as the chosen all-clips run (split seed 1337: same 839 train
+instruments / 255,623 clips, same 2,280 dev clips), init/shuffle seed 1.
+Best dev mAP **0.809** (epoch 19) vs 0.814 for seed 1337.
+
+| Run | split seed | init seed | dev mAP | test mAP | P@1 | P@5 | P@10 | R@10 |
+|---|---|---|---|---|---|---|---|---|
+| clf_full_all_lr3e-4 (chosen) | 1337 | 1337 | 0.814 | 0.823 | 0.989 | 0.984 | 0.978 | 0.126 |
+| clf_full_all_lr3e-4_init1 | 1337 | 1 | 0.809 | 0.827 | 0.985 | 0.983 | 0.977 | 0.126 |
+| clf_full_all_lr3e-4_seed1 | 1 | 1 | (other dev set) | 0.803 | 0.989 | 0.985 | 0.980 | 0.127 |
+
+- Init alone moves test mAP by ~0.004 (0.823 vs 0.827). Changing which 114
+  instruments are held out for dev (and so which 839 are trained on) moves it
+  more (0.803). Mean over the three: **0.818**; mean of the two same-split runs:
+  **0.825**.
+- init1's errors: 60 wrong top-1, again almost all string_acoustic_012/071/080
+  (strings P@1 0.814). Pitch-robustness: mAP 0.827, P@1 0.988.
