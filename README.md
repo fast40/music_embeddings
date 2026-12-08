@@ -69,10 +69,13 @@ uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full
 # 5b. Chosen settings (lr 3e-4) on ALL clips of the 839 train instruments; same dev clips as above
 uv run python -m music_embeddings.features --data-dir data/nsynth-train --out data/cache/train_all --cap 0 --min-notes 10 --seed 0
 uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full_all_lr3e-4 --train-cache data/cache/train_all --dev-cache runs/cache/train_cap100 --epochs 30 --lr 3e-4
+uv run python -m music_embeddings.classifier --protocol full --run runs/clf_full_all_lr3e-4_seed1 --train-cache data/cache/train_all --dev-cache runs/cache/train_cap100 --epochs 30 --lr 3e-4 --seed 1
 
 # 6. Error analysis (writes <file>.analysis.md next to each embeddings file)
 uv run python scripts/analysis.py runs/clf_full_cap100_lr1e-3/test_embeddings.pt runs/baselines/mfcc_53/test_embeddings.pt runs/baselines/mfcc_26/test_embeddings.pt
 uv run python scripts/analysis.py runs/clf_full_cap100_lr3e-4/test_embeddings.pt runs/clf_full_cap100_lr3e-4/dev_embeddings.pt --examples 10
+uv run python scripts/analysis.py runs/clf_full_all_lr3e-4/test_embeddings.pt runs/clf_full_all_lr3e-4/dev_embeddings.pt --examples 10
+uv run python scripts/analysis.py runs/baselines/audioword_26/test_embeddings.pt runs/clf_mid_lr1e-3/test_embeddings.pt
 
 # 7. Figures (results/figures/)
 uv run python scripts/figures.py --runs runs/clf_full_cap100_lr1e-3 runs/clf_full_cap100_lr3e-4 runs/clf_full_cap100_lr1e-3_ps2 \
