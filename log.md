@@ -358,3 +358,29 @@ matching pitch, this should hurt it.
 ### Running: seed check of the all-clips run (19:51 →)
 
 `clf_full_all_lr3e-4_seed1`: identical to `clf_full_all_lr3e-4` but seed 1.
+
+### Repeat of the all-clips run with a different seed (19:51–20:23, `clf_full_all_lr3e-4_seed1`)
+
+**Correction to the plan above:** in the full protocol, `--seed` also chose the dev
+instruments (`random.Random(seed)`), so this was *not* a pure init-seed repeat.
+It used a **different 114-instrument dev holdout** and therefore a slightly
+different training set (839 instruments, 255,198 clips vs 255,623). Its dev mAP
+(0.775 best, epoch 25) is on different dev instruments and **can't be compared**
+with the 0.814 above. Its **test** score is on the same 53 instruments, so it
+shows how much the final number moves when both the split and the init change:
+
+| Run | split seed | init seed | test mAP | P@1 | P@5 | P@10 | R@10 |
+|---|---|---|---|---|---|---|---|
+| clf_full_all_lr3e-4 | 1337 | 1337 | 0.823 | 0.989 | 0.984 | 0.978 | 0.126 |
+| clf_full_all_lr3e-4_seed1 | 1 | 1 | 0.803 | 0.989 | 0.985 | 0.980 | 0.127 |
+
+So the headline mAP has roughly ±0.01 of run-to-run spread; P@1–P@10 barely
+move. Report the chosen run (0.823) and mention the repeat (0.803), or report
+the mean (0.813).
+
+Fix (commit `a7402c4`): new `--split-seed` keeps the dev holdout fixed while
+`--seed` changes only init/shuffling. The mid-point-protocol seed runs were
+unaffected (that split has no randomness).
+
+Running now (20:24 →): `clf_full_all_lr3e-4_init1` = split seed 1337 (same dev
+clips as the chosen run), init seed 1. A pure init-seed repeat.
